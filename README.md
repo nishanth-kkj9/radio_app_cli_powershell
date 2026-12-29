@@ -9,7 +9,7 @@ Built on **python-vlc** (libvlc bindings) for rock-solid audio with zero subproc
 
 - 📡 **Live stations** from the Radio Browser network (multi-mirror, auto-retry)
 - 🔁 **Self-healing playback** — event-driven reconnect with exponential backoff
-- 🎨 **Sextant pixel art** — station logos rendered at 72×72 px in your terminal
+- 🎨 **Sextant pixel art** — station logos rendered at 48×48 px in your terminal
 - 🎚 **10-band equalizer** with presets and manual band control
 - ⏺ **Stream recording** to MP3 in parallel with playback
 - ⭐ **Favorites & history** with session restore (volume + last station)
@@ -126,7 +126,7 @@ Environment variables (all optional):
 | Variable | Default | Purpose |
 |---|---|---|
 | `RADIO_PS_DATA_DIR` | `%APPDATA%\PowerShellRadioPro` | Data/cache directory override |
-| `RADIO_PS_ART` | `sextant` | Artwork mode: `sixel` renders true bitmaps (Windows Terminal 1.22+), `half` for legacy terminals |
+| `RADIO_PS_ART` | auto (sextant in Windows Terminal, half elsewhere) | Artwork mode: `sixel` renders true bitmaps (Windows Terminal 1.22+), `half` for legacy terminals |
 
 ## Data Files
 
@@ -177,7 +177,7 @@ status output. v2.0 uses libvlc bindings directly:
 - Typed `vlc.State` enum — no parsing
 - ICY metadata via `media.get_meta(vlc.Meta.NowPlaying)`
 - `vlc.AudioEqualizer` — 10-band EQ in the audio pipeline
-- `sout` recording parallel to playback, one shared VLC instance
+- `sout` recording parallel to playback on a separate VLC instance
 
 ## Troubleshooting
 

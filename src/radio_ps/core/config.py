@@ -45,6 +45,7 @@ CATEGORIES = [
     ("Classical",  "classical"),
     ("News",       "news"),
     ("Favorites",  "favorites"),
+    ("Recent",     "recent"),
 ]
 
 # ── Multi-query map ────────────────────────────────────────────────────────

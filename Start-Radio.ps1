@@ -31,18 +31,42 @@ if ($Help) {
 }
 
 # ── Locate Python ─────────────────────────────────────────────────────────────
+# Prefer the project's virtualenv when present so the launcher uses the same
+# interpreter the developer tests with (and never the Windows Store alias stub).
+function Test-Python39 {
+    param([string]$VersionText)
+    if ($VersionText -match "Python\s+(\d+)\.(\d+)") {
+        $major = [int]$Matches[1]
+        $minor = [int]$Matches[2]
+        return ($major -gt 3) -or ($major -eq 3 -and $minor -ge 9)
+    }
+    return $false
+}
+
+$venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $pythonExe = $null
-foreach ($candidate in @("python", "python3", "py")) {
-    try {
-        $ver = & $candidate --version 2>&1
-        if ($ver -match "Python 3\.[9-9][0-9]*|Python 3\.1[0-9]") {
-            $pythonExe = $candidate
-            Write-Host "  Python: $ver" -ForegroundColor Green
-            break
-        } elseif ($ver -match "Python 3\.[0-8]") {
-            Write-Host "  [WARN] Found $ver but Python 3.9+ is required." -ForegroundColor Yellow
-        }
-    } catch {}
+if (Test-Path $venvPython) {
+    $ver = & $venvPython --version 2>&1
+    if (Test-Python39 "$ver") {
+        $pythonExe = $venvPython
+        Write-Host "  Python: $ver (venv)" -ForegroundColor Green
+    } else {
+        Write-Host "  [WARN] venv $ver is older than Python 3.9." -ForegroundColor Yellow
+    }
+}
+if (-not $pythonExe) {
+    foreach ($candidate in @("python", "python3", "py")) {
+        try {
+            $ver = & $candidate --version 2>&1
+            if (Test-Python39 "$ver") {
+                $pythonExe = $candidate
+                Write-Host "  Python: $ver" -ForegroundColor Green
+                break
+            } elseif ($ver -match "Python") {
+                Write-Host "  [WARN] Found $ver but Python 3.9+ is required." -ForegroundColor Yellow
+            }
+        } catch {}
+    }
 }
 
 if (-not $pythonExe) {
@@ -79,26 +103,46 @@ if (-not $vlcFound) {
 
 # ── Script directory ──────────────────────────────────────────────────────────
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $scriptDir
 
 # ── Check mode ────────────────────────────────────────────────────────────────
 if ($Check) {
     Write-Host ""
-    & $pythonExe -m radio_ps --check
-    exit $LASTEXITCODE
+    $oldPyPath = $env:PYTHONPATH
+    $srcPath = Join-Path $scriptDir "src"
+    $env:PYTHONPATH = if ($oldPyPath) { "$srcPath;$oldPyPath" } else { $srcPath }
+    try {
+        & $pythonExe -m radio_ps --check
+        $checkExit = $LASTEXITCODE
+    } finally {
+        $env:PYTHONPATH = $oldPyPath
+    }
+    exit $checkExit
 }
 
 # ── Install dependencies if needed ───────────────────────────────────────────
 Write-Host ""
 Write-Host "  Checking Python packages..." -ForegroundColor Cyan
 
-$needsInstall = $false
-foreach ($pkg in @("vlc", "rich", "requests", "PIL")) {
-    $result = & $pythonExe -c "import $pkg" 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $needsInstall = $true
-        Write-Host "  [MISSING] $pkg" -ForegroundColor Yellow
-    }
+$probeScript = @'
+import importlib
+mods = ("vlc", "rich", "requests", "PIL", "radio_ps")
+missing = []
+for m in mods:
+    try:
+        importlib.import_module(m)
+    except Exception:
+        missing.append(m)
+print(" ".join(missing))
+'@
+$probeOutput = & $pythonExe -c $probeScript 2>&1
+if ($LASTEXITCODE -ne 0) {
+    $missing = @("vlc", "rich", "requests", "PIL", "radio_ps")
+} else {
+    $missing = @((($probeOutput | Out-String) -split "\s+") | Where-Object { $_ })
+}
+$needsInstall = $missing.Count -gt 0
+foreach ($pkg in $missing) {
+    Write-Host "  [MISSING] $pkg" -ForegroundColor Yellow
 }
 
 if ($needsInstall) {
@@ -110,7 +154,7 @@ if ($needsInstall) {
     Pop-Location
     if ($installExit -ne 0) {
         Write-Host "  [ERROR] pip install failed. Try manually:" -ForegroundColor Red
-        Write-Host "    cd radio_ps; pip install -e ." -ForegroundColor Yellow
+        Write-Host "    cd radio_app_cli_powershell; $pythonExe -m pip install -e ." -ForegroundColor Yellow
         Write-Host ""
         pause
         exit 1
@@ -122,6 +166,9 @@ if ($needsInstall) {
 
 # ── Configure Windows Terminal for Unicode ────────────────────────────────────
 # Ensure UTF-8 output so Rich renders box-drawing characters correctly
+$oldPyIo = $env:PYTHONIOENCODING
+$oldOutEnc = [Console]::OutputEncoding
+$oldInEnc = [Console]::InputEncoding
 $env:PYTHONIOENCODING = "utf-8"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
@@ -131,13 +178,19 @@ Write-Host ""
 Write-Host "  Launching radio..." -ForegroundColor Cyan
 Write-Host ""
 
-if ($Category -ne "") {
-    & $pythonExe -m radio_ps -c $Category
-} else {
-    & $pythonExe -m radio_ps
+try {
+    if ($Category -ne "") {
+        & $pythonExe -m radio_ps -c $Category
+    } else {
+        & $pythonExe -m radio_ps
+    }
+    $exitCode = $LASTEXITCODE
+} finally {
+    $env:PYTHONIOENCODING = $oldPyIo
+    [Console]::OutputEncoding = $oldOutEnc
+    [Console]::InputEncoding = $oldInEnc
 }
 
-$exitCode = $LASTEXITCODE
 if ($exitCode -ne 0) {
     Write-Host ""
     Write-Host "  Radio exited with code $exitCode" -ForegroundColor Yellow

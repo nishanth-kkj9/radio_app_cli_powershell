@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+*.egg
 build/
 dist/
 
@@ -9,6 +10,12 @@ dist/
 venv/
 .venv/
 env/
+
+# ── Tool caches that manage their own ignore file ──────────────────────
+# Serena caches and per-machine config (`project.local.yml`) are ignored by
+# `.serena/.gitignore`; the generated cache dir is ignored here as a backstop.
+.serena/cache/
+.serena/project.local.yml
 
 # ── Test / coverage tooling ────────────────────────────────────────────
 .pytest_cache/

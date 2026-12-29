@@ -65,6 +65,7 @@ def _ensure_migrated() -> None:
 
 # Atomic write helper
 
+
 def _atomic_write(path: str, data) -> bool:
     tmp = path + ".tmp"
     try:
@@ -81,7 +82,39 @@ def _atomic_write(path: str, data) -> bool:
         return False
 
 
+# Station record sanitation for hand-edited / corrupt JSON files
+
+
+_TEXT_FIELDS = ("name", "country", "tags", "codec", "logo")
+_INT_FIELDS = ("bitrate", "votes")
+
+
+def _clean_station(d: object) -> dict | None:
+    """Return a UI-safe station dict, or None when the record is unusable.
+
+    Missing keys stay missing so save/load round-trips stay byte-identical;
+    present keys with malformed types are normalized to safe defaults.
+    """
+    if not isinstance(d, dict):
+        return None
+    url = d.get("url")
+    if not isinstance(url, str) or not url:
+        return None
+    out = dict(d)
+    for key in _TEXT_FIELDS:
+        if key in out and not isinstance(out[key], str):
+            out[key] = "Unknown" if key == "name" else ""
+    for key in _INT_FIELDS:
+        if key in out:
+            try:
+                out[key] = int(out[key])
+            except (TypeError, ValueError, OverflowError):
+                out[key] = 0
+    return out
+
+
 # Favorites
+
 
 def load_favorites() -> list[dict]:
     _ensure_migrated()
@@ -95,11 +128,20 @@ def load_favorites() -> list[dict]:
             return []
         if data and isinstance(data[0], str):
             return [
-                {"name": "Saved Station", "url": u, "logo": "",
-                 "country": "", "tags": "", "bitrate": 0, "votes": 0}
-                for u in data if isinstance(u, str) and u
+                {
+                    "name": "Saved Station",
+                    "url": u,
+                    "logo": "",
+                    "country": "",
+                    "tags": "",
+                    "bitrate": 0,
+                    "votes": 0,
+                }
+                for u in data
+                if isinstance(u, str) and u
             ]
-        return [d for d in data if isinstance(d, dict) and d.get("url")]
+        cleaned = (_clean_station(d) for d in data)
+        return [s for s in cleaned if s is not None]
     except Exception as e:
         log(f"Could not load favorites: {e}", "warning")
         return []
@@ -111,6 +153,7 @@ def save_favorites(data: list[dict]) -> bool:
 
 # Recently Played
 
+
 def load_recent() -> list[dict]:
     _ensure_migrated()
     path = recent_file()
@@ -119,7 +162,10 @@ def load_recent() -> list[dict]:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return [d for d in data if isinstance(d, dict) and d.get("url")][:MAX_RECENT]
+        if not isinstance(data, list):
+            return []
+        cleaned = (_clean_station(d) for d in data)
+        return [s for s in cleaned if s is not None][:MAX_RECENT]
     except Exception as e:
         log(f"Could not load recent: {e}", "debug")
         return []
@@ -131,6 +177,7 @@ def save_recent(data: list[dict]) -> bool:
 
 # Session
 
+
 def load_session() -> dict:
     _ensure_migrated()
     defaults = {"volume": 70, "last_station": None}
@@ -140,7 +187,14 @@ def load_session() -> dict:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data if isinstance(data, dict) else defaults
+        if not isinstance(data, dict):
+            return defaults
+        try:
+            volume = max(0, min(100, int(data.get("volume", 70))))
+        except (TypeError, ValueError):
+            volume = 70
+        last = _clean_station(data.get("last_station"))
+        return {"volume": volume, "last_station": last}
     except Exception as e:
         log(f"Could not load session: {e}", "warning")
         return defaults

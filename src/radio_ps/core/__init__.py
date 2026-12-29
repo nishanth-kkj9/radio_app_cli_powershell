@@ -9,7 +9,7 @@ from radio_ps.core.config import (
     QUERY_MAP,
     PRELOAD_CATEGORIES,
 )
-from radio_ps.core.api import fetch_stations, fetch_stations_by_tag, is_safe_url
+from radio_ps.core.api import fetch_stations, is_safe_url
 from radio_ps.core.player import RadioPlayer
 from radio_ps.core.equalizer import Equalizer
 
@@ -22,7 +22,6 @@ __all__ = [
     "QUERY_MAP",
     "PRELOAD_CATEGORIES",
     "fetch_stations",
-    "fetch_stations_by_tag",
     "is_safe_url",
     "RadioPlayer",
     "Equalizer",

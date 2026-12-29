@@ -34,10 +34,11 @@ def _check_dependencies() -> bool:
 
     # Check required packages
     packages = [
-        ("vlc",       "python-vlc",  "VLC Python bindings"),
-        ("rich",      "rich",        "Rich terminal UI"),
-        ("requests",  "requests",    "HTTP client"),
-        ("urllib3",   "urllib3",     "HTTP library"),
+        ("vlc", "python-vlc", "VLC Python bindings"),
+        ("rich", "rich", "Rich terminal UI"),
+        ("requests", "requests", "HTTP client"),
+        ("urllib3", "urllib3", "HTTP library"),
+        ("PIL", "pillow", "Logo artwork"),
     ]
     for module, pip_name, desc in packages:
         try:
@@ -52,6 +53,7 @@ def _check_dependencies() -> bool:
     print()
     try:
         import vlc
+
         ver = vlc.libvlc_get_version()
         if isinstance(ver, bytes):
             ver = ver.decode("utf-8")
@@ -89,7 +91,8 @@ Examples:
         """,
     )
     parser.add_argument(
-        "-c", "--category",
+        "-c",
+        "--category",
         default=None,
         metavar="CAT",
         help="Start with a specific category (default: top)",
@@ -113,12 +116,12 @@ Examples:
     # Normal startup
     try:
         from radio_ps.ui.cli_ui import RadioCLI
-    except ImportError as e:
-        print(f"\nImport error: {e}")
+
+        app = RadioCLI()
+    except (ImportError, RuntimeError) as e:
+        print(f"\nStartup error: {e}")
         print("Run:  python -m radio_ps --check  to diagnose\n")
         sys.exit(1)
-
-    app = RadioCLI()
     app.run(start_category=args.category)
 
 

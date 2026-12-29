@@ -4,10 +4,14 @@ Thank you for your interest in contributing!
 
 ## Development Setup
 
-```bash
+```powershell
 # Clone the repository
 git clone https://github.com/your-username/radio_app_cli_powershell.git
 cd radio_app_cli_powershell
+
+# Create and activate a virtualenv (recommended: keeps deps out of the system Python)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 
 # Install in development mode
 pip install -e .[dev]
@@ -16,17 +20,23 @@ pip install -e .[dev]
 python -m radio_ps
 ```
 
+`Start-Radio.ps1` automatically uses `.venv` when it exists, so after the steps
+above you can just run `.\.Start-Radio.ps1`.
+
 ## Code Style
 
-- Use Black for formatting
+- Use Ruff for linting (`ruff check src tests scripts`) — line length 100.
 - Use type hints where possible
 - Keep functions small and focused
 
 ## Testing
 
-```bash
+```powershell
 # Run tests
 pytest
+
+# Headless full-feature check
+python scripts/selfcheck.py
 ```
 
 ## Submitting Changes
