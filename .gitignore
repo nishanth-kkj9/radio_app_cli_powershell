@@ -12,8 +12,9 @@ venv/
 env/
 
 # ── Tool caches that manage their own ignore file ──────────────────────
-# Serena caches and per-machine config (`project.local.yml`) are ignored by
-# `.serena/.gitignore`; the generated cache dir is ignored here as a backstop.
+# Serena's local project config and cache are machine-local; ignore the whole
+# folder so it never gets committed.
+.serena/
 .serena/cache/
 .serena/project.local.yml
 
