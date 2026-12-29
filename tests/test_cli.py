@@ -222,7 +222,7 @@ def test_current_station_follows_url_after_sort(cli):
     c = _capture(cli)
     cli._dispatch("info")
     out = c.file.getvalue()
-    assert "Name: Alpha" in out
+    assert "Name: Alpha" in _plain(out)
     assert "http://a.example/stream" in out
 
     cli._shutdown()
@@ -244,7 +244,7 @@ def test_stopped_station_follows_url_after_sort(cli):
     c = _capture(cli)
     cli._dispatch("info")
     out = c.file.getvalue()
-    assert "Name: Zulu" in out
+    assert "Name: Zulu" in _plain(out)
     assert "http://z.example/stream" in out
 
     cli._shutdown()

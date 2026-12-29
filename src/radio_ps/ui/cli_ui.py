@@ -1218,13 +1218,24 @@ class RadioCLI:
             else:
                 self._console.print("[yellow]No station selected — play one first (p <n>)[/yellow]")
             return
-        self._console.print(f"[cyan]Name:[/cyan] {_esc(s.get('name'))}")
-        self._console.print(f"[cyan]URL:[/cyan] {_esc(s.get('url'))}")
-        self._console.print(f"[cyan]Country:[/cyan] {_esc(s.get('country'))}")
-        self._console.print(f"[cyan]Tags:[/cyan] {_esc(s.get('tags'))}")
-        self._console.print(f"[cyan]Bitrate:[/cyan] {_esc(s.get('bitrate'))}")
-        self._console.print(f"[cyan]Codec:[/cyan] {_esc(s.get('codec'))}")
-        self._console.print(f"[cyan]Votes:[/cyan] {_esc(s.get('votes'))}")
+
+        def _show(label: str, key: str) -> None:
+            value = s.get(key)
+            self._console.print(
+                Text.assemble(
+                    (f"{label}:", "cyan"),
+                    " ",
+                    ("—" if value in (None, "") else str(value)),
+                )
+            )
+
+        _show("Name", "name")
+        _show("URL", "url")
+        _show("Country", "country")
+        _show("Tags", "tags")
+        _show("Bitrate", "bitrate")
+        _show("Codec", "codec")
+        _show("Votes", "votes")
 
     def _show_log(self, args: list[str]) -> None:
         try:

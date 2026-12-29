@@ -60,8 +60,9 @@ python -m radio_ps --check    # diagnose installation
 | Command | Description |
 |---|---|
 | `<number>` or `p <n>` | Play station by list number |
-| `stop` | Stop playback |
-| `pause` | Pause / resume playback |
+| `p` | Replay the current/last selected station |
+| `stop` | Stop playback (also ends an active recording) |
+| `pause` / `pp` | Pause / resume playback |
 | `n` / `next` | Next station |
 | `b` / `prev` | Previous station |
 | `r` / `rand` | Random station |
@@ -74,6 +75,7 @@ python -m radio_ps --check    # diagnose installation
 |---|---|
 | `s <query>` | Search Radio Browser |
 | `cat <name\|#>` | Switch category by name or number |
+| `cat` | List categories |
 | `ls` | Redraw station list |
 | `sort <key>` | Sort by `name` `bitrate` `votes` `country` |
 
@@ -86,7 +88,9 @@ python -m radio_ps --check    # diagnose installation
 | `v <0-100>` | Set volume |
 | `m` | Toggle mute |
 | `f <n>` | Add station to favorites |
+| `f` | Toggle favorite for the current station |
 | `eq` | Show 10-band EQ panel |
+| `eq presets` | List available presets |
 | `eq <name>` | Apply preset — partial names work (`eq bass`) |
 | `eq custom <b0…b9>` | Set all 10 bands manually (−20…+20 dB) |
 | `sleep <minutes>` | Sleep timer (run again to restart) |
@@ -109,9 +113,9 @@ Recordings save to `%APPDATA%\PowerShellRadioPro\recordings\`.
 | `log [N]` | Print last N log lines (default 30) |
 | `preload_status` | Background preload progress |
 | `refresh` | Force-refresh all category caches |
-| `clean` / `cls` | Clear terminal and redraw |
+| `clean` / `cls` / `clear` | Clear terminal and redraw |
 | `h` | Full help |
-| `q` | Quit and save session |
+| `q` / `quit` / `exit` | Quit and save session |
 
 ## EQ Presets
 
@@ -137,7 +141,8 @@ All data lives in `%APPDATA%\PowerShellRadioPro\`:
 | `favorites.json` | Saved favorite stations |
 | `recent.json` | Recently played (up to 20) |
 | `session.json` | Last station + volume (restored on launch) |
-| `recordings\` | Stream recordings |
+| `cache\stations.json` | Persisted category caches (survive restarts) |
+| `recordings\` | Stream recordings (transcoded to MP3) |
 | `cache\logos\` | Downloaded station logos |
 | `radio_log.txt` | Rotating log (2MB × 3 files) |
 
@@ -145,8 +150,9 @@ All data lives in `%APPDATA%\PowerShellRadioPro\`:
 
 ```powershell
 pip install -e .[dev]
-pytest                    # unit + CLI tests (no VLC needed)
-python scripts/selfcheck.py   # headless full-feature self-check
+ruff check src tests scripts   # lint (CI gate 1)
+pytest                         # unit + CLI tests (CI gate 2)
+python scripts/selfcheck.py    # headless full-feature self-check
 ```
 
 Tests inject a fake `vlc` module via `tests/conftest.py`, so they run on machines without VLC. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -161,11 +167,14 @@ Tests inject a fake `vlc` module via `tests/conftest.py`, so they run on machine
 │   ├── main.py             # Entry point, arg parsing
 │   ├── core/               # player (libvlc), api, equalizer, config
 │   ├── services/           # station_service (cache, preload, liveness)
-│   ├── ui/                 # cli_ui (Rich REPL), art (sextant renderer)
+│   ├── ui/                 # cli_ui (Rich REPL), art (sextant renderer), sixel
 │   └── utils/              # logger, storage (atomic JSON), paths
 ├── tests/                  # pytest suite (fake vlc)
 └── scripts/selfcheck.py    # Headless feature self-check
 ```
+
+Entry points: `python -m radio_ps [-c category] [--check] [--version]` and the
+console script `radio` (installed by `pip install -e .`).
 
 ### Why python-vlc instead of cvlc + RC socket?
 
