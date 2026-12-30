@@ -97,6 +97,7 @@ def _gradient_logo() -> Text:
 
 # state label -> (display, style)
 _STATE_UI = {
+    "idle": ("○ Idle", "cyan"),
     "playing": ("▶ Playing", "bold green"),
     "paused": ("⏸ Paused", "yellow"),
     "opening": ("◌ Connecting…", "yellow"),
@@ -271,30 +272,55 @@ class RadioCLI:
         self._recent = load_recent()
         log(f"Loaded {len(self._favorites)} favorites, {len(self._recent)} recent", "info")
 
+    def _print_banner(self, show_hints: bool = True) -> None:
+        """Render the startup header responsively so narrow consoles don't shred it."""
+        width = self._console.width or 80
+        if width >= 46:
+            self._console.print(_gradient_logo())
+        name = Text("  ")
+        name.append("♪ ", style="bold magenta")
+        name.append(_APP_NAME, style="bold cyan")
+        name.append(f" v{_APP_VER}", style="dim")
+        subtitle = "Internet radio for Windows PowerShell"
+        if len(name.plain) + 5 + len(subtitle) <= width:
+            name.append("  ·  ", style="dim")
+            name.append(subtitle, style="italic dim")
+            self._console.print(name)
+        else:
+            self._console.print(name)
+            self._console.print(Text("    " + subtitle, style="italic dim"))
+        if show_hints:
+            tokens = [
+                ("p <n>", "play"),
+                ("s", "search"),
+                ("eq", "audio"),
+                ("record", "rec"),
+                ("h", "help"),
+                ("q", "quit"),
+            ]
+            line = Text("    ")
+            line_len = 4
+            limit = max(20, width - 1)
+            for keys, desc in tokens:
+                token_len = len(keys) + 1 + len(desc)
+                sep_len = 0 if line_len == 4 else 3
+                if line_len > 4 and line_len + sep_len + token_len > limit:
+                    self._console.print(line)
+                    line = Text("    ")
+                    line_len = 4
+                    sep_len = 0
+                if sep_len:
+                    line.append("   ", style="dim")
+                    line_len += sep_len
+                line.append(keys, style="bold cyan")
+                line.append(f" {desc}", style="dim")
+                line_len += token_len
+            self._console.print(line)
+        self._console.print(Rule(style="dim cyan"))
+
     def _show_welcome(self) -> None:
         self._console.print()
-        self._console.print(_gradient_logo())
-        title = Text()
-        title.append("♪ ", style="bold magenta")
-        title.append(_APP_NAME, style="bold cyan")
-        title.append(f" v{_APP_VER}", style="dim")
-        title.append("  ·  ", style="dim")
-        title.append("Internet radio for Windows PowerShell", style="italic dim")
-        self._console.print(Text(" " * 4) + title)
-        hints = Text("    ")
-        for keys, desc in (
-            ("p/n/b/r", "play"),
-            ("v/m", "vol"),
-            ("s", "search"),
-            ("eq", "EQ"),
-            ("record", "rec"),
-            ("h", "help"),
-            ("q", "quit"),
-        ):
-            hints.append(f"{keys}", style="bold cyan")
-            hints.append(f" {desc}   ", style="dim")
-        self._console.print(hints)
-        self._console.print(Rule(style="dim cyan"))
+        self._print_banner(show_hints=True)
 
     def _fetch_initial(self, category: str) -> None:
         try:
@@ -379,7 +405,10 @@ class RadioCLI:
         total = len(self._stations)
         current_url = self._player.get_current_url() if self._player else None
         current_index = self._current_index()
+        state = self._player.get_state_label() if self._player else "idle"
         fav_urls = {f.get("url") for f in self._favorites}
+        width = self._console.width or 100
+        show_country = width >= 56
 
         t = Table(
             show_header=True,
@@ -395,36 +424,48 @@ class RadioCLI:
                 f"  ·  [cyan]{self._category}[/cyan][/dim]"
             ),
         )
-        # Fit the four columns inside the terminal instead of letting Rich wrap
-        # every cell on narrow consoles (a 42-wide Station column cannot fit in
-        # 50 columns alongside #, Country and Quality).
-        width = self._console.width or 100
-        station_w = max(16, min(42, width - 42))
-        country_w = max(6, min(14, width - station_w - 26))
+        # Drop the Country column on narrow consoles instead of truncating the
+        # header and squeezing station names into unreadable stubs.
+        if show_country:
+            country_w = max(7, min(14, width - 44))
+            station_w = max(16, width - 25 - country_w)
+        else:
+            country_w = 0
+            station_w = max(14, width - 22)
         t.add_column("#", width=4, justify="right")
         t.add_column("Station", width=station_w)
-        t.add_column("Country", width=country_w, style="dim")
+        if show_country:
+            t.add_column("Country", width=country_w, style="dim")
         t.add_column("Quality", width=8, justify="center")
-        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+        state_icons = {
+            "playing": ("▶ ", "bold green"),
+            "paused": ("⏸ ", "yellow"),
+            "opening": ("◌ ", "yellow"),
+            "buffering": ("◌ ", "yellow"),
+            "reconnecting": ("↻ ", "yellow"),
+        }
         for i, s in enumerate(self._stations[:40], 1):
             is_current = (
                 current_url is not None and current_index is not None and i == current_index + 1
             )
-            rank = medals.get(i, str(i))
             name = s.get("name", "?")
             if s.get("url") in fav_urls:
                 name += " ★"
+            marker, style = "", ""
             if is_current:
-                name = f"▶ {name}"
-                style = "bold green"
-            else:
-                style = ""
-            t.add_row(
-                Text(rank, style="bold yellow" if i <= 3 else "cyan"),
+                marker, style = state_icons.get(state, ("▸ ", "cyan"))
+                if state in ("stopped", "ended", "error", "idle"):
+                    style = "cyan"
+                name = marker + name
+            row = [
+                Text(str(i), style="bold yellow" if i <= 3 else "cyan"),
                 Text(_truncate(name, max(1, station_w - 1)), style=style or None),
-                _truncate(_short_country(s.get("country", "")), country_w),
-                _quality_badge(s.get("bitrate", 0)),
-            )
+            ]
+            if show_country:
+                row.append(_truncate(_short_country(s.get("country", "")), country_w))
+            row.append(_quality_badge(s.get("bitrate", 0)))
+            t.add_row(*row)
         self._console.print(t)
 
     def _clear_screen(self) -> None:
@@ -455,16 +496,7 @@ class RadioCLI:
         station list) instead of going blank.
         """
         self._clear_screen()
-        self._console.print(_gradient_logo())
-        title = Text("  ")
-        title.append("♪ ", style="bold magenta")
-        title.append(f"{_APP_NAME} v{_APP_VER}", style="bold cyan")
-        title.append("  ·  ", style="dim")
-        title.append(self._category or "", style="bold cyan")
-        title.append("  ·  ", style="dim")
-        title.append("type h for help", style="italic dim")
-        self._console.print(title)
-        self._console.print()
+        self._print_banner(show_hints=True)
         if self._player and self._player.is_playing():
             self._show_now_playing()
             self._sep()
@@ -499,7 +531,8 @@ class RadioCLI:
             self._sep()
         else:
             self._console.print(
-                f"[red]Could not play '{_esc(s.get('name') or s.get('url', ''))}'[/red]"
+                f"[red]Could not play '{_esc(s.get('name') or s.get('url', ''))}'[/red] "
+                "[dim]Try another station or run 'refresh'.[/dim]"
             )
 
     def _show_now_playing(self, s: dict | None = None) -> None:
@@ -530,7 +563,6 @@ class RadioCLI:
             else raw_title
         )
         state = self._player.get_state_label()
-        playing = self._player.is_playing()
 
         content = Text()
         content.append(_clean_name(s.get("name", "?")), style="bold cyan")
@@ -573,26 +605,32 @@ class RadioCLI:
             status.append(" on", style="dim")
         content.append_text(status)
 
-        grid = Table.grid(padding=(0, 2))
-        grid.add_column(vertical="middle")
-        grid.add_column(vertical="middle")
-        art = render_logo(s.get("logo", ""), s.get("name", "?"))
-        grid.add_row(art, content)
-
         if state == "playing":
             border = "green"
         elif state in ("opening", "buffering", "reconnecting"):
             border = "yellow"
         else:
             border = "red" if state in ("stopped", "ended", "error") else "cyan"
+        width = self._console.width or 80
+        panel_width = self._fit_width(84)
+        if width < 64:
+            # Narrow terminal: metadata matters more than the 24-column art block.
+            body = content
+        else:
+            grid = Table.grid(padding=(0, 2))
+            grid.add_column(vertical="middle")
+            grid.add_column(vertical="middle")
+            art = render_logo(s.get("logo", ""), s.get("name", "?"))
+            grid.add_row(art, content)
+            body = grid
         p = Panel(
-            grid,
+            body,
             title="♪ Now Playing",
             title_align="left",
             border_style=border,
-            box=box.HEAVY if playing else box.ROUNDED,
+            box=box.ROUNDED,
             padding=(0, 2),
-            width=max(52, min(self._console.width or 64, 84)),
+            width=panel_width,
         )
         self._console.print(p)
 
@@ -761,8 +799,12 @@ class RadioCLI:
                 f"[cyan]Searching for '{_esc(query)}'…[/cyan]", spinner="dots"
             ):
                 results = fetch_stations(query, limit=30)
-        except Exception:
-            results = []
+        except Exception as e:
+            log(f"Search failed: {e}", "warning")
+            self._console.print(
+                "[red]Search failed[/red] [dim]— check your connection and try again.[/dim]"
+            )
+            return
         if results:
             self._stations = results
             self._category = "search"
@@ -828,7 +870,10 @@ class RadioCLI:
         elif key == "country":
             self._stations.sort(key=lambda s: s.get("country", ""))
         else:
-            self._console.print(f"[red]Unknown sort key: {_esc(key)}[/red]")
+            self._console.print(
+                f"[red]Unknown sort key: {_esc(key)}[/red] "
+                "[dim]Use: name, bitrate, votes, or country.[/dim]"
+            )
             return
         self._sync_current()
         self._list_stations()
@@ -839,7 +884,9 @@ class RadioCLI:
         except (ValueError, IndexError):
             self._console.print("[red]Usage: v <0-100>[/red]")
             return
-        vol = max(0, min(100, vol))
+        if not 0 <= vol <= 100:
+            self._console.print("[red]Volume must be between 0 and 100.[/red]")
+            return
         self._player.set_volume(vol)
         self._console.print(Text.assemble(("VOL ", "dim"), volume_bar(vol)))
 
@@ -850,17 +897,21 @@ class RadioCLI:
         muted = self._player.is_muted() if hasattr(self._player, "is_muted") else None
         if muted is None:
             muted = self._player.get_volume() == 0
-        icon = "🔇" if muted else "🔊"
         color = "red" if muted else "green"
-        self._console.print(f"[{color}]{icon} Mute: {'ON' if muted else 'OFF'}[/]")
+        self._console.print(f"[{color}]Mute: {'ON' if muted else 'OFF'}[/]")
 
     def _cmd_pause(self) -> None:
         if not self._player.get_current_url():
-            self._console.print("[red]Nothing playing[/red]")
+            self._console.print(
+                "[red]Nothing playing[/red] [dim]— play a station first (p <n>)[/dim]"
+            )
             return
         result = self._player.toggle_pause()
         if result is None:
-            self._console.print("[yellow]Nothing to pause right now[/yellow]")
+            self._console.print(
+                "[yellow]Nothing to pause right now[/yellow] "
+                "[dim]— wait for playback to start.[/dim]"
+            )
         elif result:
             self._console.print("[yellow]⏸ Paused — 'pause' to resume[/yellow]")
         else:
@@ -873,9 +924,10 @@ class RadioCLI:
                 s = self._stations[idx]
                 self._add_fav(s)
             else:
-                self._console.print("[red]Invalid station number[/red]")
+                hint = f"1-{len(self._stations)}" if self._stations else "load stations first"
+                self._console.print(f"[red]Invalid station number[/red] [dim]Use {hint}.[/dim]")
         except ValueError:
-            self._console.print("[red]Invalid number[/red]")
+            self._console.print("[red]Invalid number[/red] [dim]Usage: f <n>[/dim]")
 
     def _toggle_fav(self) -> None:
         idx = self._current_index()
@@ -891,14 +943,22 @@ class RadioCLI:
                         "[yellow]No station selected[/yellow] [dim]— use f <n>[/dim]"
                     )
                 return
-        self._add_fav(s)
+        url = s.get("url")
+        label = _esc(s.get("name") or url or "station")
+        if any(x.get("url") == url for x in self._favorites):
+            self._favorites = [x for x in self._favorites if x.get("url") != url]
+            save_favorites(self._favorites)
+            self._console.print(f"[yellow]Removed from favorites: {label}[/yellow]")
+        else:
+            self._add_fav(s)
 
     def _add_fav(self, s: dict) -> None:
         url = s.get("url")
         self._favorites = [x for x in self._favorites if x.get("url") != url]
         self._favorites.insert(0, s)
         save_favorites(self._favorites)
-        self._console.print(f"[green]Added to favorites: {_esc(s.get('name'))}[/green]")
+        label = _esc(s.get("name") or url or "station")
+        self._console.print(f"[green]Added to favorites: {label}[/green]")
 
     def _show_eq(self) -> None:
         eq = self._player.equalizer
@@ -936,7 +996,7 @@ class RadioCLI:
         self._console.print(
             Panel(
                 grid,
-                title=f"🎚 EQ · {eq.current_preset} ({state})",
+                title=f"EQ · {eq.current_preset} ({state})",
                 title_align="left",
                 border_style="magenta",
                 box=box.ROUNDED,
@@ -958,7 +1018,7 @@ class RadioCLI:
             box=box.ROUNDED,
             border_style="dim magenta",
             padding=(0, 1 if narrow else 2),
-            title="🎚 Available EQ Presets",
+            title="EQ Presets",
             title_justify="left",
             width=self._fit_width(96),
         )
@@ -1001,10 +1061,18 @@ class RadioCLI:
             try:
                 bands = [float(x) for x in args[1:]]
             except ValueError:
-                self._console.print("[red]Invalid band values[/red]")
+                self._console.print(
+                    "[red]Invalid band values[/red] [dim]Use numbers from -20 to +20 dB.[/dim]"
+                )
                 return
             if len(bands) != 10:
-                self._console.print("[red]Need exactly 10 band values[/red]")
+                self._console.print(
+                    f"[red]Need exactly 10 band values (got {len(bands)})[/red] "
+                    "[dim]One per band: 60Hz … 16kHz.[/dim]"
+                )
+                return
+            if any(b < -20 or b > 20 for b in bands):
+                self._console.print("[red]Band values must be between -20 and +20 dB.[/red]")
                 return
             self._player.toggle_equalizer(True)
             self._player.equalizer.set_custom_bands(bands)
@@ -1023,11 +1091,15 @@ class RadioCLI:
 
     def _cmd_record(self, args: list[str]) -> None:
         if self._recording:
-            self._console.print("[yellow]Already recording[/yellow]")
+            self._console.print(
+                "[yellow]Already recording[/yellow] [dim]— stop first with 'stoprec'.[/dim]"
+            )
             return
         url = self._player.get_current_url()
         if not url:
-            self._console.print("[red]Nothing playing[/red]")
+            self._console.print(
+                "[red]Nothing playing[/red] [dim]— play a station first (p <n>).[/dim]"
+            )
             return
         audio_dir = paths.get_recordings_dir()
         try:
@@ -1051,7 +1123,10 @@ class RadioCLI:
             *(f"LPT{i}" for i in range(1, 10)),
         }
         if not name or name.upper() in reserved:
-            self._console.print("[red]Invalid recording name[/red]")
+            self._console.print(
+                "[red]Invalid recording name[/red] "
+                "[dim]Use letters, numbers, spaces, '-' or '_'.[/dim]"
+            )
             return
         path = os.path.join(audio_dir, f"{name}.mp3")
         suffix = 2
@@ -1063,23 +1138,32 @@ class RadioCLI:
             self._recording_path = path
             self._console.print(f"[green]Recording → {_esc(path)}[/green]")
         else:
-            self._console.print("[red]Recording failed[/red]")
+            self._console.print(
+                "[red]Recording failed[/red] [dim]— check that the station is playing, "
+                "then try 'record' again.[/dim]"
+            )
 
     def _cmd_stop_rec(self) -> None:
         if not self._recording:
-            self._console.print("[yellow]Not recording[/yellow]")
+            self._console.print(
+                "[yellow]Not recording[/yellow] [dim]— start one with 'record'.[/dim]"
+            )
             return
         path = self._player.stop_recording()
         self._recording = False
         self._recording_path = None
         if not path:
             self._console.print(
-                "[red]Recording stopped — no audio captured (stream had not started)[/red]"
+                "[red]Recording stopped — no audio captured (stream had not started)[/red] "
+                "[dim]Wait for playback, then run 'record' again.[/dim]"
             )
             return
         size = os.path.getsize(path) if os.path.exists(path) else 0
         if size <= 0:
-            self._console.print(f"[red]Recording saved but empty: {_esc(path)}[/red]")
+            self._console.print(
+                f"[red]Recording saved but empty: {_esc(path)}[/red] "
+                "[dim]Wait for playback to start before recording.[/dim]"
+            )
             return
         self._console.print(f"[green]Saved: {_esc(path)} ({size // 1024} KB)[/green]")
 
@@ -1092,9 +1176,9 @@ class RadioCLI:
         if mins < 1:
             self._console.print("[red]Usage: sleep <minutes>[/red]")
             return
-        if self._sleep_thread and self._sleep_thread.is_alive():
+        restarted = bool(self._sleep_thread and self._sleep_thread.is_alive())
+        if restarted:
             self._sleep_cancel.set()
-            self._console.print("[yellow]Previous sleep timer cancelled[/yellow]")
         cancel = threading.Event()
         self._sleep_cancel = cancel
 
@@ -1117,13 +1201,13 @@ class RadioCLI:
 
         self._sleep_thread = threading.Thread(target=_sleep_task, daemon=True)
         self._sleep_thread.start()
-        self._console.print(f"[green]Sleep in {mins} min[/green]")
+        action = "restarted" if restarted else "set"
+        self._console.print(f"[green]Sleep timer {action}: {mins} min[/green]")
 
     def _show_help(self) -> None:
         groups = [
             (
-                "▶  Playback",
-                "bold green",
+                "Playback",
                 [
                     ("<n> / p <n>", "Play station by list number"),
                     ("stop", "Stop playback"),
@@ -1136,38 +1220,37 @@ class RadioCLI:
                 ],
             ),
             (
-                "🔎  Browse",
-                "bold cyan",
+                "Browse",
                 [
                     ("s <query>", "Search Radio Browser"),
+                    ("cat", "List categories"),
                     ("cat <name|#>", "Switch category"),
                     ("ls", "Redraw station list"),
                     ("sort <key>", "Sort: name · bitrate · votes · country"),
                 ],
             ),
             (
-                "🎚  Audio",
-                "bold magenta",
+                "Audio",
                 [
                     ("v <0-100>", "Set volume"),
                     ("m", "Toggle mute"),
+                    ("f", "Toggle favorite for current station"),
                     ("f <n>", "Add station to favorites"),
-                    ("eq [preset]", "Show / apply EQ preset (partial ok)"),
+                    ("eq [preset]", "Show EQ / apply preset (partial ok)"),
+                    ("eq presets", "List EQ presets"),
                     ("eq custom …", "Set all 10 bands (-20…+20 dB)"),
-                    ("sleep <min>", "Sleep timer (re-run to cancel)"),
+                    ("sleep <min>", "Sleep timer (re-run to restart)"),
                 ],
             ),
             (
-                "⏺  Record",
-                "bold red",
+                "Recording",
                 [
                     ("record [name]", "Record current stream to MP3"),
                     ("stoprec", "Stop recording, show saved file"),
                 ],
             ),
             (
-                "⚙  System",
-                "bold yellow",
+                "System",
                 [
                     ("vlcinfo", "Show libvlc version"),
                     ("datadir", "Show config/data directory"),
@@ -1175,21 +1258,29 @@ class RadioCLI:
                     ("preload_status", "Background preload progress"),
                     ("refresh", "Force-refresh all category caches"),
                     ("clean / cls", "Clear terminal and redraw"),
-                    ("h / q", "Help · Quit and save session"),
+                    ("h", "Show this help"),
+                    ("q / exit", "Quit and save session"),
                 ],
             ),
         ]
-        grid = Table.grid(padding=(0, 3))
-        grid.add_column(justify="right", min_width=16)
-        grid.add_column()
-        for title, style, rows in groups:
+        width = self._console.width or 80
+        compact = width < 68
+        grid = Table.grid(padding=(0, 1 if compact else 2))
+        grid.add_column(justify="left", min_width=14 if compact else 16)
+        grid.add_column(overflow="fold")
+        for title, rows in groups:
             grid.add_row(Text(), Text())  # spacer
-            grid.add_row(Text(title, style=style), Text())
+            grid.add_row(Text(f"[ {title.upper()} ]", style="bold cyan"), Text())
             for cmd, desc in rows:
                 grid.add_row(
                     Text(cmd, style="bold white"),
                     Text(desc, style="dim"),
                 )
+        if compact:
+            self._console.print(Text("Commands", style="bold cyan"))
+            self._console.print(Rule(style="dim cyan"))
+            self._console.print(grid)
+            return
         self._console.print(
             Panel(
                 grid,
@@ -1241,7 +1332,10 @@ class RadioCLI:
         try:
             n = int(args[0]) if args else 30
         except ValueError:
-            n = 30
+            self._console.print(
+                "[red]Usage: log [N][/red] [dim]N must be a number, 1 or more.[/dim]"
+            )
+            return
         if n <= 0:
             self._console.print("[red]Usage: log [N][/red] [dim]N must be 1 or more[/dim]")
             return
@@ -1256,6 +1350,12 @@ class RadioCLI:
 
     def _show_preload_status(self) -> None:
         status = get_preload_status()
+        if not status:
+            self._console.print(
+                "[yellow]No preload status yet[/yellow] "
+                "[dim]— wait a moment or run 'refresh'.[/dim]"
+            )
+            return
         for cat, done in status.items():
             state = "done" if done else "pending"
             color = "green" if done else "yellow"
@@ -1266,14 +1366,18 @@ class RadioCLI:
 
         Rich panels default to full terminal width; on ultra-wide windows
         that leaves vast empty space, so every decorative panel gets capped.
+        Narrow consoles must not be overflowed by a hard minimum width.
         """
-        return max(52, min(self._console.width or 80, cap))
+        return min(self._console.width or 80, cap)
 
     def _sep(self) -> None:
         self._console.print()
 
     def _on_permanent_failure(self, url: str) -> None:
-        self._console.print(f"[red]Failed permanently: {_esc(url)}[/red]")
+        self._console.print(
+            f"[red]Failed permanently: {_esc(url)}[/red] "
+            "[dim]Try another station or run 'refresh'.[/dim]"
+        )
 
     def _shutdown(self) -> None:
         stop_refresh_timer()

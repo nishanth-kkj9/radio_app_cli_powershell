@@ -315,7 +315,7 @@ cli._player.stop()
 cli._load_data()
 clear_out()
 cli._dispatch("h")
-check("cmd", "help renders groups", lambda: "Playback" in out() and "System" in out())
+check("cmd", "help renders groups", lambda: "PLAYBACK" in out() and "SYSTEM" in out())
 clear_out()
 cli._fetch_initial("jazz")
 check("cmd", "initial category load", lambda: cli._category == "jazz" and len(cli._stations) == 3)
@@ -452,7 +452,7 @@ cli._player.record = orig_rec
 
 check(
     "cmd",
-    "sleep starts & re-run cancels",
+    "sleep starts & re-run restarts",
     lambda: (
         cli._dispatch("sleep 30"),
         cli._sleep_thread is not None and cli._dispatch("sleep 1") is None,

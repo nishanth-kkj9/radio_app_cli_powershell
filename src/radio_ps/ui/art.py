@@ -432,11 +432,10 @@ def art_mode() -> str:
 
 
 def volume_bar(volume: int) -> Text:
-    """10-segment volume gauge, green/yellow/red by level."""
+    """10-segment volume gauge; accent fill signals level, not status."""
     filled = max(0, min(10, round(volume / 10)))
-    color = "green" if volume >= 60 else "yellow" if volume >= 25 else "red"
     t = Text()
-    t.append("▮" * filled, style=f"bold {color}")
+    t.append("▮" * filled, style="bold cyan")
     t.append("▯" * (10 - filled), style="dim")
     t.append(f" {volume}%", style="bold")
     return t

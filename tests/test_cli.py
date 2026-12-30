@@ -846,3 +846,105 @@ def test_health_check_recovers_stalled_opening_while_reconnecting(monkeypatch):
         assert "stalled in opening" in reasons[0]
     finally:
         player.shutdown()
+
+
+def test_favorite_toggle_removes_existing_favorite(cli):
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    station = {"name": "Jazz FM", "url": "http://jazz.example/stream"}
+    cli._stations = [station]
+    cli._current = 0
+    # Track list membership (index) rather than _current_index() mapping.
+    cli._current_index = lambda: 0
+    save_favorites([station])
+    cli._favorites = [station]
+    c = _capture(cli)
+    cli._dispatch("f")
+    out = _plain(c.file.getvalue())
+    assert "Removed from favorites: Jazz FM" in out
+    assert cli._favorites == []
+    assert load_favorites() == []
+
+
+def test_search_failure_reports_connection_error(cli, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", boom)
+    c = _capture(cli)
+    cli._dispatch("s jazz")
+    out = _plain(c.file.getvalue())
+    assert "Search failed" in out and "connection" in out
+    assert "No results" not in out
+
+
+def test_sleep_restart_reports_restarted(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    class IdleThread:
+        def __init__(self, target=None, daemon=None):
+            self.target = target
+
+        def start(self):
+            pass
+
+        def is_alive(self):
+            return True
+
+    monkeypatch.setattr(ui_mod.threading, "Thread", IdleThread)
+    c = _capture(cli)
+    cli._cmd_sleep(["2"])
+    cli._cmd_sleep(["5"])
+    out = _plain(c.file.getvalue())
+    assert "Sleep timer set: 2 min" in out
+    assert "Sleep timer restarted: 5 min" in out
+    assert "cancelled" not in out
+
+
+def test_volume_and_eq_custom_validate_ranges(cli):
+    cli._player.set_volume(40)
+    c = _capture(cli)
+    cli._dispatch("v 101")
+    out = _plain(c.file.getvalue())
+    assert "Volume must be between 0 and 100" in out
+    assert cli._player.get_volume() == 40
+
+    c = _capture(cli)
+    cli._dispatch("eq custom 1 2")
+    out = _plain(c.file.getvalue())
+    assert "Need exactly 10 band values (got 2)" in out
+
+    c = _capture(cli)
+    cli._dispatch("eq custom " + " ".join(["30"] * 10))
+    out = _plain(c.file.getvalue())
+    assert "between -20 and +20" in out
+    assert cli._player.equalizer.enabled is False
+
+
+def test_narrow_panels_fit_without_overflow(cli):
+    import re
+
+    cli._stations = [
+        {
+            "name": "Station 1 Example Radio Network",
+            "url": "http://x/1",
+            "country": "United States of America",
+            "bitrate": 128,
+        }
+    ]
+    cli._current = 0
+    cli._last_url = "http://x/1"
+    cli._current_index = lambda: 0
+    width = 44
+    for render in (
+        cli._show_welcome,
+        cli._list_stations,
+        cli._show_help,
+        cli._show_eq,
+        cli._show_now_playing,
+        cli._show_eq_presets,
+    ):
+        c = _capture(cli, width=width)
+        render()
+        out = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", c.file.getvalue())
+        assert all(len(line) <= width for line in out.splitlines()), out
