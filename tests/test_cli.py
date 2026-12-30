@@ -948,3 +948,18 @@ def test_narrow_panels_fit_without_overflow(cli):
         render()
         out = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", c.file.getvalue())
         assert all(len(line) <= width for line in out.splitlines()), out
+
+
+def test_station_table_caps_width_on_wide_console(cli):
+    # Regression: uncapped Station column stretched the table to fill wide terminals.
+    import re
+
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    c = _capture(cli, width=160)
+    cli._stations = [
+        {"name": f"Station {i}", "url": f"http://x/{i}", "country": "India", "bitrate": 128}
+        for i in range(10)
+    ]
+    cli._list_stations()
+    out = ansi.sub("", c.file.getvalue())
+    assert max(len(line) for line in out.splitlines()) == 84

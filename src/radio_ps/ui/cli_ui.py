@@ -407,7 +407,9 @@ class RadioCLI:
         current_index = self._current_index()
         state = self._player.get_state_label() if self._player else "idle"
         fav_urls = {f.get("url") for f in self._favorites}
-        width = self._console.width or 100
+        # Cap the table like other panels so wide terminals don't stretch the
+        # Station column into a gulf of empty space.
+        width = self._fit_width(84)
         show_country = width >= 56
 
         t = Table(
