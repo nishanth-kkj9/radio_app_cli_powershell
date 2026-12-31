@@ -75,6 +75,39 @@ def test_volume_persisted_on_shutdown(cli):
     assert load_session()["volume"] == 45
 
 
+def test_volume_autosaved_without_shutdown(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._dispatch("v 55")
+    assert load_session()["volume"] == 55
+
+
+def test_station_autosaved_without_shutdown(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [{"name": "X", "url": "http://example.com/s"}]
+    cli._dispatch("p 1")
+    session = load_session()
+    assert session["last_station"]["url"] == "http://example.com/s"
+
+
+def test_cli_shows_recovery_warning(cli, data_dir):
+    import json
+
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    (data_dir / "favorites.json").write_text("{bad", encoding="utf-8")
+    (data_dir / "favorites.json.bak").write_text(
+        json.dumps([{"name": "Good", "url": "http://good"}]), encoding="utf-8"
+    )
+    cli._favorites = storage.load_favorites()
+    c = _capture(cli)
+    cli._show_data_warnings()
+    out = _plain(c.file.getvalue())
+    assert "Recovered favorites.json from backup" in out
+
+
 def test_eq_wiring_enables_equalizer(cli):
     # Regression BUG-04: the EQ could never be enabled before this fix.
     cli._dispatch("eq jazz")

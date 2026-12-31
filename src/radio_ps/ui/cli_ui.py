@@ -51,6 +51,7 @@ from radio_ps.utils.storage import (
     save_recent,
     load_session,
     save_session,
+    pop_recovery_warnings,
     get_data_dir,
 )
 from radio_ps.utils.logger import log, get_log_path
@@ -221,6 +222,7 @@ class RadioCLI:
         cat = requested if requested in self._category_keys() else "top"
         self._category = cat
         self._show_welcome()
+        self._show_data_warnings()
         if cat != requested:
             self._console.print(
                 f"[yellow]Unknown category '{_esc(requested)}' — starting with top[/yellow]"
@@ -271,6 +273,14 @@ class RadioCLI:
         self._favorites = load_favorites()
         self._recent = load_recent()
         log(f"Loaded {len(self._favorites)} favorites, {len(self._recent)} recent", "info")
+
+    def _save_session(self) -> None:
+        if self._player:
+            save_session(self._player.get_volume(), self._last_station)
+
+    def _show_data_warnings(self) -> None:
+        for warning in pop_recovery_warnings():
+            self._console.print(f"[yellow]Warning: {_esc(warning)}[/yellow]")
 
     def _print_banner(self, show_hints: bool = True) -> None:
         """Render the startup header responsively so narrow consoles don't shred it."""
@@ -527,6 +537,7 @@ class RadioCLI:
             self._last_url = s["url"]
             self._last_station = s
             self._add_recent(s)
+            self._save_session()
             self._start_time = time.time()
             self._sep()
             self._show_now_playing(s)
@@ -890,6 +901,7 @@ class RadioCLI:
             self._console.print("[red]Volume must be between 0 and 100.[/red]")
             return
         self._player.set_volume(vol)
+        self._save_session()
         self._console.print(Text.assemble(("VOL ", "dim"), volume_bar(vol)))
 
     def _cmd_mute(self) -> None:
@@ -1386,7 +1398,7 @@ class RadioCLI:
         if self._sleep_cancel:
             self._sleep_cancel.set()
         if self._player:
-            save_session(self._player.get_volume(), self._last_station)
+            self._save_session()
             self._player.shutdown()
         self._console.print(Rule(style="dim cyan"))
         bye = Text("  ")

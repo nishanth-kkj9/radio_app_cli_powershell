@@ -271,6 +271,37 @@ def test_doctor_online_probe_is_opt_in(data_dir, monkeypatch, capsys):
     assert main._check_dependencies(online=True) is True
 
 
+def test_corrupt_file_restores_backup(data_dir):
+    import json
+
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    first = [{"name": "First", "url": "http://first"}]
+    second = [{"name": "Second", "url": "http://second"}]
+    assert storage.save_favorites(first) is True
+    assert storage.save_favorites(second) is True
+    path = data_dir / "favorites.json"
+    path.write_text("{bad", encoding="utf-8")
+
+    assert storage.load_favorites() == first
+    assert json.loads(path.read_text(encoding="utf-8")) == first
+    assert storage.pop_recovery_warnings() == ["Recovered favorites.json from backup"]
+
+
+def test_corrupt_file_without_backup_warns_once(data_dir):
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "session.json").write_text("{bad", encoding="utf-8")
+    assert storage.load_session() == {"volume": 70, "last_station": None}
+    assert storage.load_session() == {"volume": 70, "last_station": None}
+    warnings = storage.pop_recovery_warnings()
+    assert len(warnings) == 1
+    assert "session.json" in warnings[0]
+
+
 def test_dependency_check_checks_pillow(monkeypatch, capsys):
     import builtins
 
