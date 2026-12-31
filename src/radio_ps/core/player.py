@@ -27,6 +27,7 @@ from radio_ps.core.config import (
     RECONNECT_DELAYS,
 )
 from radio_ps.core.equalizer import Equalizer
+from radio_ps.core.vlc_locator import find_vlc_dir
 from radio_ps.utils.logger import log
 
 
@@ -37,23 +38,19 @@ def _ensure_vlc_path() -> None:
     """Add VLC's install directory to PATH/DLL search so python-vlc can find libvlc.dll."""
     if sys.platform != "win32":
         return
-    candidates = [
-        r"C:\Program Files\VideoLAN\VLC",
-        r"C:\Program Files (x86)\VideoLAN\VLC",
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\VideoLAN\VLC"),
-    ]
-    for path in candidates:
-        if os.path.isfile(os.path.join(path, "libvlc.dll")):
-            if path not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = path + ";" + os.environ.get("PATH", "")
-            # Also needed for Python 3.8+ DLL loading on Windows
-            try:
-                os.add_dll_directory(path)
-            except (AttributeError, OSError):
-                pass
-            log(f"VLC found at: {path}", "debug")
-            return
-    log("VLC not found in common paths; hoping it is on PATH", "warning")
+    path = find_vlc_dir()
+    if not path:
+        log("VLC not found in registry, PATH, or standard folders", "warning")
+        return
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if path not in entries:
+        os.environ["PATH"] = path + ";" + os.environ.get("PATH", "")
+    # Also needed for Python 3.8+ DLL loading on Windows
+    try:
+        os.add_dll_directory(path)
+    except (AttributeError, OSError):
+        pass
+    log(f"VLC found at: {path}", "debug")
 
 
 _ensure_vlc_path()

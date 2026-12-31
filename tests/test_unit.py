@@ -181,6 +181,29 @@ def test_session_normalizes_malformed_types(data_dir):
     assert session["last_station"]["url"] == "http://s"
 
 
+def test_find_vlc_dir_uses_registry_install(monkeypatch, tmp_path):
+    from radio_ps.core import vlc_locator
+
+    install = tmp_path / "custom_vlc"
+    install.mkdir()
+    (install / "libvlc.dll").write_bytes(b"")
+    monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [str(install)])
+    monkeypatch.setattr(vlc_locator, "_path_vlc_dirs", lambda: [])
+    assert vlc_locator.find_vlc_dir() == str(install)
+
+
+def test_find_vlc_dir_uses_path_entry(monkeypatch, tmp_path):
+    from radio_ps.core import vlc_locator
+
+    install = tmp_path / "path_vlc"
+    install.mkdir()
+    (install / "libvlc.dll").write_bytes(b"")
+    monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [])
+    monkeypatch.setattr(vlc_locator, "_path_vlc_dirs", lambda: [str(install)])
+    monkeypatch.setattr(vlc_locator, "VLC_DIR_CANDIDATES", [])
+    assert vlc_locator.find_vlc_dir() == str(install)
+
+
 def test_dependency_check_checks_pillow(monkeypatch, capsys):
     import builtins
 

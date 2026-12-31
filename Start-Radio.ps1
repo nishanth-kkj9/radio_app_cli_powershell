@@ -80,24 +80,36 @@ if (-not $pythonExe) {
 }
 
 # ── Locate VLC ────────────────────────────────────────────────────────────────
-$vlcPaths = @(
-    "C:\Program Files\VideoLAN\VLC\vlc.exe",
-    "C:\Program Files (x86)\VideoLAN\VLC\vlc.exe",
-    "$env:LOCALAPPDATA\Programs\VideoLAN\VLC\vlc.exe"
-)
-$vlcFound = $false
-foreach ($p in $vlcPaths) {
-    if (Test-Path $p) {
-        $vlcFound = $true
-        Write-Host "  VLC:    $p" -ForegroundColor Green
-        break
-    }
+$vlcDirs = @()
+foreach ($key in @(
+    "HKLM:\SOFTWARE\VideoLAN\VLC",
+    "HKLM:\SOFTWARE\WOW6432Node\VideoLAN\VLC",
+    "HKCU:\SOFTWARE\VideoLAN\VLC"
+)) {
+    try {
+        $installDir = (Get-ItemProperty -Path $key -ErrorAction Stop).InstallDir
+        if ($installDir) { $vlcDirs += $installDir }
+    } catch {}
 }
-if (-not $vlcFound) {
+$vlcCmd = Get-Command vlc.exe -ErrorAction SilentlyContinue
+if ($vlcCmd) { $vlcDirs += Split-Path -Parent $vlcCmd.Source }
+$vlcDirs += @(
+    "C:\Program Files\VideoLAN\VLC",
+    "C:\Program Files (x86)\VideoLAN\VLC",
+    "$env:LOCALAPPDATA\Programs\VideoLAN\VLC"
+)
+$vlcExe = $null
+foreach ($dir in $vlcDirs) {
+    $candidate = Join-Path $dir "vlc.exe"
+    if (Test-Path $candidate) { $vlcExe = $candidate; break }
+}
+if ($vlcExe) {
+    Write-Host "  VLC:    $vlcExe" -ForegroundColor Green
+} else {
     Write-Host ""
-    Write-Host "  [WARN] VLC not found in standard locations." -ForegroundColor Yellow
+    Write-Host "  [WARN] VLC not found via registry, PATH, or standard folders." -ForegroundColor Yellow
     Write-Host "  Download 64-bit VLC from: https://www.videolan.org/vlc/" -ForegroundColor Yellow
-    Write-Host "  Continuing anyway (VLC may still be on PATH)..."
+    Write-Host "  Continuing anyway (VLC may still be available to python-vlc)..."
     Write-Host ""
 }
 
