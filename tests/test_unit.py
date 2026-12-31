@@ -204,6 +204,73 @@ def test_find_vlc_dir_uses_path_entry(monkeypatch, tmp_path):
     assert vlc_locator.find_vlc_dir() == str(install)
 
 
+def test_doctor_checks_storage_and_reports_ready(data_dir, capsys):
+    from radio_ps.main import _check_dependencies
+
+    assert _check_dependencies() is True
+    out = capsys.readouterr().out
+    assert str(data_dir) in out
+    assert "Storage" in out
+
+
+def test_doctor_rejects_corrupt_json(data_dir, capsys):
+    from radio_ps.main import _check_dependencies
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "favorites.json").write_text("{not json", encoding="utf-8")
+    assert _check_dependencies() is False
+    out = capsys.readouterr().out
+    assert "favorites.json" in out
+    assert "invalid" in out
+
+
+def test_doctor_rejects_unwritable_data_dir(tmp_path, monkeypatch, capsys):
+    from radio_ps.main import _check_dependencies
+
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("file", encoding="utf-8")
+    monkeypatch.setenv("RADIO_PS_DATA_DIR", str(blocker))
+    assert _check_dependencies() is False
+    out = capsys.readouterr().out
+    assert "Data directory" in out
+    assert "not writable" in out
+
+
+def test_doctor_rejects_unwritable_cache(data_dir, capsys):
+    from radio_ps.main import _check_dependencies
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "cache").write_text("file", encoding="utf-8")
+    assert _check_dependencies() is False
+    out = capsys.readouterr().out
+    assert "Cache" in out
+    assert "not writable" in out
+
+
+def test_doctor_online_probe_is_opt_in(data_dir, monkeypatch, capsys):
+    import radio_ps.main as main
+
+    calls = []
+
+    def fake_probe():
+        calls.append(True)
+        return None, "offline"
+
+    monkeypatch.setattr(main, "_probe_api", fake_probe)
+    assert main._check_dependencies() is True
+    assert calls == []
+    out = capsys.readouterr().out
+    assert "skipped" in out
+    assert main._check_dependencies(online=True) is False
+    assert calls == [True]
+    out = capsys.readouterr().out
+    assert "Radio Browser API" in out
+    assert "offline" in out
+
+    monkeypatch.setattr(main, "_probe_api", lambda: ("de1.example", ""))
+    assert main._check_dependencies(online=True) is True
+
+
 def test_dependency_check_checks_pillow(monkeypatch, capsys):
     import builtins
 
