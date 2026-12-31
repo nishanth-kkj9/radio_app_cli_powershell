@@ -33,12 +33,12 @@ if ($Help) {
 # ── Locate Python ─────────────────────────────────────────────────────────────
 # Prefer the project's virtualenv when present so the launcher uses the same
 # interpreter the developer tests with (and never the Windows Store alias stub).
-function Test-Python39 {
+function Test-Python311 {
     param([string]$VersionText)
     if ($VersionText -match "Python\s+(\d+)\.(\d+)") {
         $major = [int]$Matches[1]
         $minor = [int]$Matches[2]
-        return ($major -gt 3) -or ($major -eq 3 -and $minor -ge 9)
+        return ($major -gt 3) -or ($major -eq 3 -and $minor -ge 11)
     }
     return $false
 }
@@ -47,23 +47,23 @@ $venvPython = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $pythonExe = $null
 if (Test-Path $venvPython) {
     $ver = & $venvPython --version 2>&1
-    if (Test-Python39 "$ver") {
+    if (Test-Python311 "$ver") {
         $pythonExe = $venvPython
         Write-Host "  Python: $ver (venv)" -ForegroundColor Green
     } else {
-        Write-Host "  [WARN] venv $ver is older than Python 3.9." -ForegroundColor Yellow
+        Write-Host "  [WARN] venv $ver is older than Python 3.11." -ForegroundColor Yellow
     }
 }
 if (-not $pythonExe) {
     foreach ($candidate in @("python", "python3", "py")) {
         try {
             $ver = & $candidate --version 2>&1
-            if (Test-Python39 "$ver") {
+            if (Test-Python311 "$ver") {
                 $pythonExe = $candidate
                 Write-Host "  Python: $ver" -ForegroundColor Green
                 break
             } elseif ($ver -match "Python") {
-                Write-Host "  [WARN] Found $ver but Python 3.9+ is required." -ForegroundColor Yellow
+                Write-Host "  [WARN] Found $ver but Python 3.11+ is required." -ForegroundColor Yellow
             }
         } catch {}
     }
@@ -71,7 +71,7 @@ if (-not $pythonExe) {
 
 if (-not $pythonExe) {
     Write-Host ""
-    Write-Host "  [ERROR] Python 3.9+ not found." -ForegroundColor Red
+    Write-Host "  [ERROR] Python 3.11+ not found." -ForegroundColor Red
     Write-Host "  Download from: https://www.python.org/downloads/" -ForegroundColor Yellow
     Write-Host "  Make sure to check 'Add Python to PATH' during install." -ForegroundColor Yellow
     Write-Host ""

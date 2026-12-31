@@ -79,10 +79,10 @@ def _check_dependencies(online: bool = False) -> bool:
 
     # Check Python version
     pv = sys.version_info
-    status = "✓" if pv >= (3, 9) else "✗"
+    status = "✓" if pv >= (3, 11) else "✗"
     print(f"  {status} Python {pv.major}.{pv.minor}.{pv.micro}")
-    if pv < (3, 9):
-        print("    ↳ Requires Python 3.9+")
+    if pv < (3, 11):
+        print("    ↳ Requires Python 3.11+")
         ok = False
 
     # Check required packages
