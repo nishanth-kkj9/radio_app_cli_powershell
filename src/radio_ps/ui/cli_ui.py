@@ -113,10 +113,15 @@ _STATE_UI = {
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
+def _strip_controls(value: object) -> str:
+    """Remove C0/C1 control characters before untrusted text reaches a terminal."""
+    return "".join(ch for ch in str(value) if unicodedata.category(ch) != "Cc")
+
+
 def _clean_name(name: str) -> str:
     if not name:
         return "Unknown Station"
-    name = name.strip()
+    name = _strip_controls(name).strip()
     if "(" in name:
         name = name[: name.index("(")].strip()
     if " - " in name:
@@ -150,7 +155,7 @@ def _truncate(text: str, max_len: int) -> str:
 
 def _esc(value: object) -> str:
     """Escape untrusted text before it is parsed as Rich markup."""
-    return escape(str(value))
+    return escape(_strip_controls(value))
 
 
 _COUNTRY_ALIASES = {
@@ -167,6 +172,7 @@ _COUNTRY_ALIASES = {
 
 def _short_country(name: str, max_len: int = 14) -> str:
     """Compact a country name for the table: drop 'The', alias long names."""
+    name = _strip_controls(name)
     if not name:
         return ""
     n = name.strip()
@@ -433,7 +439,7 @@ class RadioCLI:
                 f"[dim]Showing first 40 of {total} stations[/dim]"
                 if total > 40
                 else f"[dim]{total} station{'s' if total != 1 else ''}"
-                f"  ·  [cyan]{self._category}[/cyan][/dim]"
+                f"  ·  [cyan]{_esc(self._category)}[/cyan][/dim]"
             ),
         )
         # Drop the Country column on narrow consoles instead of truncating the
@@ -461,7 +467,7 @@ class RadioCLI:
             is_current = (
                 current_url is not None and current_index is not None and i == current_index + 1
             )
-            name = s.get("name", "?")
+            name = _strip_controls(s.get("name", "?"))
             if s.get("url") in fav_urls:
                 name += " ★"
             marker, style = "", ""
@@ -560,7 +566,7 @@ class RadioCLI:
                     )
                 return
         meta = self._player.get_current_metadata()
-        raw_title = (meta.get("title") or "").strip()
+        raw_title = _strip_controls(meta.get("title") or "").strip()
         url = self._player.get_current_url() or self._last_url or ""
         # VLC reports the URL filename as Title when a stream has no ICY
         # metadata - hide those fragments instead of showing garbage.
@@ -580,7 +586,7 @@ class RadioCLI:
         content = Text()
         content.append(_clean_name(s.get("name", "?")), style="bold cyan")
         if s.get("country"):
-            content.append(f"\n{s['country']}", style="dim")
+            content.append(f"\n{_strip_controls(s['country'])}", style="dim")
         if title:
             content.append(f"\n♪ {title}", style="green")
         label, style = _STATE_UI.get(state, ("• " + state, "cyan"))
@@ -1330,7 +1336,7 @@ class RadioCLI:
                 Text.assemble(
                     (f"{label}:", "cyan"),
                     " ",
-                    ("—" if value in (None, "") else str(value)),
+                    ("—" if value in (None, "") else _strip_controls(value)),
                 )
             )
 
@@ -1360,7 +1366,7 @@ class RadioCLI:
         with open(path, "r", encoding="utf-8") as f:
             lines = f.readlines()
         for line in lines[-n:]:
-            self._console.print(Text(line.rstrip()))
+            self._console.print(Text(_strip_controls(line.rstrip())))
 
     def _show_preload_status(self) -> None:
         status = get_preload_status()

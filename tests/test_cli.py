@@ -91,6 +91,70 @@ def test_station_autosaved_without_shutdown(cli):
     assert session["last_station"]["url"] == "http://example.com/s"
 
 
+def test_esc_strips_terminal_controls():
+    from radio_ps.ui.cli_ui import _esc
+
+    out = _esc("bad\x1b]52;c;QQ==\x07 title\x1b[2J [red]x")
+    assert "\x1b" not in out
+    assert "\x07" not in out
+    assert "\\[red]x" in out
+
+
+def test_station_table_strips_terminal_controls(cli):
+    cli._stations = [
+        {
+            "name": "Bad\x1b]52;c;QQ==\x07 Station",
+            "url": "http://x/1",
+            "country": "US\x1b[2J",
+            "bitrate": 128,
+        }
+    ]
+    c = _capture(cli)
+    cli._list_stations()
+    out = c.file.getvalue()
+    assert "\x1b]52" not in out
+    assert "\x1b[2J" not in out
+
+
+def test_now_playing_strips_terminal_controls(cli):
+    station = {
+        "name": "Bad\x1b]0;title\x07 Station",
+        "url": "http://x/1",
+        "country": "US\x1b[2J",
+        "bitrate": 128,
+    }
+    cli._stations = [station]
+    cli._current = 0
+    cli._last_url = "http://x/1"
+    cli._player.get_current_metadata = lambda: {"title": "Song\x1b]52;c;QQ==\x07"}
+    c = _capture(cli)
+    cli._show_now_playing(station)
+    out = c.file.getvalue()
+    assert "\x1b]52" not in out
+    assert "\x1b]0;title" not in out
+    assert "\x1b[2J" not in out
+
+
+def test_station_info_strips_terminal_controls(cli):
+    station = {
+        "name": "Name\x1b]52;c;QQ==\x07",
+        "url": "http://x/1",
+        "country": "US\x1b[2J",
+        "tags": "tag\x1b]0;title\x07",
+        "bitrate": 128,
+    }
+    cli._stations = [station]
+    cli._current = 0
+    cli._last_url = "http://x/1"
+    cli._current_index = lambda: 0
+    c = _capture(cli)
+    cli._show_station_info()
+    out = c.file.getvalue()
+    assert "\x1b]52" not in out
+    assert "\x1b]0;title" not in out
+    assert "\x1b[2J" not in out
+
+
 def test_cli_shows_recovery_warning(cli, data_dir):
     import json
 
