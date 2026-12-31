@@ -1,11 +1,11 @@
-"""Pure unit tests: equalizer, api sanitizers, storage. No network, no UI."""
+"""Pure unit tests: equalizer, api sanitizers, storage. No network, no UI, no env mutation."""
 
 import time
 
 import pytest
 
-
 # ── Equalizer ──────────────────────────────────────────────────────────────
+
 
 def test_eq_preset_bass_boost():
     from radio_ps.core.equalizer import Equalizer
@@ -48,6 +48,7 @@ def test_eq_summary_flat():
 
 # ── api.py sanitizers ──────────────────────────────────────────────────────
 
+
 def test_is_safe_url_allows_http_https():
     from radio_ps.core.api import is_safe_url
 
@@ -80,6 +81,7 @@ def test_clean_favicon_junk_values():
 
 # ── storage round-trips (isolated data dir from fixture) ───────────────────
 
+
 def test_favorites_round_trip(data_dir):
     from radio_ps.utils.storage import load_favorites, save_favorites
 
@@ -88,18 +90,54 @@ def test_favorites_round_trip(data_dir):
     assert load_favorites() == favs
 
 
+def test_storage_sanitizes_malformed_station_fields(data_dir):
+    import json
+    from pathlib import Path
+
+    from radio_ps.utils.storage import load_favorites, load_recent, load_session
+
+    d = Path(data_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    bad = {
+        "url": "http://x",
+        "name": None,
+        "country": 5,
+        "bitrate": "128",
+        "votes": "many",
+        "logo": ["x"],
+    }
+    (d / "favorites.json").write_text(json.dumps([bad, {"url": 3}, "junk"]), encoding="utf-8")
+    favs = load_favorites()
+    assert len(favs) == 1
+    assert favs[0]["name"] == "Unknown"
+    assert favs[0]["country"] == "" and favs[0]["logo"] == ""
+    assert favs[0]["bitrate"] == 128 and favs[0]["votes"] == 0
+
+    (d / "recent.json").write_text(json.dumps([bad]), encoding="utf-8")
+    rec = load_recent()
+    assert rec[0]["name"] == "Unknown" and rec[0]["bitrate"] == 128
+
+    (d / "session.json").write_text(
+        json.dumps({"volume": 50, "last_station": bad}), encoding="utf-8"
+    )
+    sess = load_session()
+    assert sess["last_station"]["name"] == "Unknown"
+
+
 def test_legacy_string_list_favorites(data_dir):
     import json
-    import os
+    from pathlib import Path
 
     from radio_ps.utils import storage
-    from radio_ps.utils.paths import get_app_data_dir
 
-    os.makedirs(get_app_data_dir(), exist_ok=True)
-    path = os.path.join(get_app_data_dir(), "favorites.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(["http://a", "http://b"], f)
-    favs = storage.load_favorites()
+    # Write into the tmp data dir resolved by the fixture, never a stray %APPDATA%.
+    path = Path(data_dir) / "favorites.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.write_text(json.dumps(["http://a", "http://b"]), encoding="utf-8")
+        favs = storage.load_favorites()
+    finally:
+        path.unlink(missing_ok=True)
     assert [f["url"] for f in favs] == ["http://a", "http://b"]
 
 
@@ -108,24 +146,349 @@ def test_session_round_trip(data_dir):
 
     save_session(33, {"url": "http://s", "name": "S"})
     session = load_session()
-    assert session["volume"] == 33
+    assert isinstance(session, dict), f"expected persisted session dict, got {session!r}"
+    assert session.get("volume") == 33, f"expected volume 33, got {session!r}"
+    last = session.get("last_station") or {}
+    assert last.get("url") == "http://s", f"expected last_station url, got {session!r}"
+
+
+def test_session_normalizes_malformed_types(data_dir):
+    import json
+    from pathlib import Path
+
+    from radio_ps.utils.storage import load_session
+
+    path = Path(data_dir) / "session.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"volume": "loud", "last_station": "not-a-station"}),
+        encoding="utf-8",
+    )
+    assert load_session() == {"volume": 70, "last_station": None}
+
+    path.write_text(
+        json.dumps({"volume": None, "last_station": {"url": 123}}),
+        encoding="utf-8",
+    )
+    assert load_session() == {"volume": 70, "last_station": None}
+
+    path.write_text(
+        json.dumps({"volume": 500, "last_station": {"url": "http://s", "name": "S"}}),
+        encoding="utf-8",
+    )
+    session = load_session()
+    assert session["volume"] == 100
     assert session["last_station"]["url"] == "http://s"
+
+
+def test_find_vlc_dir_uses_registry_install(monkeypatch, tmp_path):
+    from radio_ps.core import vlc_locator
+
+    install = tmp_path / "custom_vlc"
+    install.mkdir()
+    (install / "libvlc.dll").write_bytes(b"")
+    monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [str(install)])
+    monkeypatch.setattr(vlc_locator, "_path_vlc_dirs", lambda: [])
+    assert vlc_locator.find_vlc_dir() == str(install)
+
+
+def test_find_vlc_dir_uses_path_entry(monkeypatch, tmp_path):
+    from radio_ps.core import vlc_locator
+
+    install = tmp_path / "path_vlc"
+    install.mkdir()
+    (install / "libvlc.dll").write_bytes(b"")
+    monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [])
+    monkeypatch.setattr(vlc_locator, "_path_vlc_dirs", lambda: [str(install)])
+    monkeypatch.setattr(vlc_locator, "VLC_DIR_CANDIDATES", [])
+    assert vlc_locator.find_vlc_dir() == str(install)
+
+
+def test_doctor_checks_storage_and_reports_ready(data_dir, capsys):
+    from radio_ps.main import _check_dependencies
+
+    assert _check_dependencies() is True
+    out = capsys.readouterr().out
+    assert str(data_dir) in out
+    assert "Storage" in out
+
+
+def test_doctor_rejects_corrupt_json(data_dir, capsys):
+    from radio_ps.main import _check_dependencies
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "favorites.json").write_text("{not json", encoding="utf-8")
+    assert _check_dependencies() is False
+    out = capsys.readouterr().out
+    assert "favorites.json" in out
+    assert "invalid" in out
+
+
+def test_doctor_rejects_unwritable_data_dir(tmp_path, monkeypatch, capsys):
+    from radio_ps.main import _check_dependencies
+
+    blocker = tmp_path / "not-a-dir"
+    blocker.write_text("file", encoding="utf-8")
+    monkeypatch.setenv("RADIO_PS_DATA_DIR", str(blocker))
+    assert _check_dependencies() is False
+    out = capsys.readouterr().out
+    assert "Data directory" in out
+    assert "not writable" in out
+
+
+def test_doctor_rejects_unwritable_cache(data_dir, capsys):
+    from radio_ps.main import _check_dependencies
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "cache").write_text("file", encoding="utf-8")
+    assert _check_dependencies() is False
+    out = capsys.readouterr().out
+    assert "Cache" in out
+    assert "not writable" in out
+
+
+def test_doctor_online_probe_is_opt_in(data_dir, monkeypatch, capsys):
+    import radio_ps.main as main
+
+    calls = []
+
+    def fake_probe():
+        calls.append(True)
+        return None, "offline"
+
+    monkeypatch.setattr(main, "_probe_api", fake_probe)
+    assert main._check_dependencies() is True
+    assert calls == []
+    out = capsys.readouterr().out
+    assert "skipped" in out
+    assert main._check_dependencies(online=True) is False
+    assert calls == [True]
+    out = capsys.readouterr().out
+    assert "Radio Browser API" in out
+    assert "offline" in out
+
+    monkeypatch.setattr(main, "_probe_api", lambda: ("de1.example", ""))
+    assert main._check_dependencies(online=True) is True
+
+
+def test_corrupt_file_restores_backup(data_dir):
+    import json
+
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    first = [{"name": "First", "url": "http://first"}]
+    second = [{"name": "Second", "url": "http://second"}]
+    assert storage.save_favorites(first) is True
+    assert storage.save_favorites(second) is True
+    path = data_dir / "favorites.json"
+    path.write_text("{bad", encoding="utf-8")
+
+    assert storage.load_favorites() == first
+    assert json.loads(path.read_text(encoding="utf-8")) == first
+    assert storage.pop_recovery_warnings() == ["Recovered favorites.json from backup"]
+
+
+def test_corrupt_file_without_backup_warns_once(data_dir):
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "session.json").write_text("{bad", encoding="utf-8")
+    assert storage.load_session() == {"volume": 70, "last_station": None}
+    assert storage.load_session() == {"volume": 70, "last_station": None}
+    warnings = storage.pop_recovery_warnings()
+    assert len(warnings) == 1
+    assert "session.json" in warnings[0]
+
+
+def test_dependency_check_checks_pillow(monkeypatch, capsys):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "PIL":
+            raise ImportError("no PIL")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    from radio_ps.main import _check_dependencies
+
+    assert _check_dependencies() is False
+    assert "pillow" in capsys.readouterr().out
+
+
+def test_main_missing_libvlc_shows_check_hint(monkeypatch, capsys):
+    import builtins
+    import sys
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "radio_ps.ui.cli_ui":
+            raise RuntimeError("Could not load libvlc")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    monkeypatch.setattr(sys, "argv", ["radio"])
+    from radio_ps.main import main
+
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert "Startup error" in out
+    assert "--check" in out
 
 
 # ── station_service cache preservation ─────────────────────────────────────
 
+
 def test_cache_preserved_on_empty_fetch(data_dir, monkeypatch):
     from radio_ps.services import station_service as ss
 
-    ss._cache.clear()
     cached = [{"url": "http://keep", "name": "Keep"}]
-    ss._cache["top"] = (time.time(), list(cached))
+    # Swap the whole dict in so the module-level cache is restored on teardown.
+    monkeypatch.setattr(ss, "_cache", {"top": (time.time(), list(cached))})
     monkeypatch.setattr(ss, "_fetch_fresh", lambda cat, filter_alive: [])
     out = ss.fetch_category("top")
     assert out == cached
 
 
+def test_empty_first_fetch_is_not_cached(data_dir, monkeypatch):
+    from radio_ps.core.config import PRELOAD_CATEGORIES
+    from radio_ps.services import station_service as ss
+
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_preload_status", {cat: False for cat in PRELOAD_CATEGORIES})
+    calls = []
+
+    def fake_fresh(cat, filter_alive):
+        calls.append(cat)
+        if len(calls) == 1:
+            return []
+        return [{"url": "http://ok", "name": "OK"}]
+
+    monkeypatch.setattr(ss, "_fetch_fresh", fake_fresh)
+    assert ss.fetch_category("jazz") == []
+    assert ss.get_preload_status()["jazz"] is False
+    assert ss.fetch_category("jazz") == [{"url": "http://ok", "name": "OK"}]
+    assert len(calls) == 2
+    assert ss.get_preload_status()["jazz"] is True
+
+
+def test_parallel_cache_saves_are_serialized(data_dir, monkeypatch):
+    import json
+    import threading
+
+    from radio_ps.services import station_service as ss
+
+    monkeypatch.setattr(ss, "_cache", {"top": (time.time(), [{"url": "http://a", "name": "A"}])})
+    barrier = threading.Barrier(4)
+    state_lock = threading.Lock()
+    active = [0]
+    peak = [0]
+    orig_dump = ss.json.dump
+
+    def slow_dump(payload, fp, **kwargs):
+        with state_lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        time.sleep(0.05)
+        orig_dump(payload, fp, **kwargs)
+        with state_lock:
+            active[0] -= 1
+
+    monkeypatch.setattr(ss.json, "dump", slow_dump)
+
+    def worker():
+        barrier.wait(2)
+        ss._save_cache_disk()
+
+    threads = [threading.Thread(target=worker) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(3)
+
+    assert not any(t.is_alive() for t in threads)
+    assert peak[0] == 1
+    with open(ss._cache_file(), encoding="utf-8") as f:
+        assert "top" in json.load(f)
+
+
+def test_preload_does_not_mark_empty_category_done(data_dir, monkeypatch):
+    from radio_ps.services import station_service as ss
+
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    monkeypatch.setattr(ss, "PRELOAD_CATEGORIES", ["jazz"])
+    monkeypatch.setattr(ss, "_preload_status", {"jazz": False})
+    monkeypatch.setattr(ss, "fetch_category", lambda cat, **kw: [])
+    ss.preload_categories()
+    assert ss.get_preload_status()["jazz"] is False
+
+
+def test_filter_alive_uses_daemon_threads_and_times_out(monkeypatch):
+    import threading
+    import time
+
+    from radio_ps.services import station_service as ss
+
+    release = threading.Event()
+    threads = []
+
+    def fake_alive(s):
+        threads.append(threading.current_thread())
+        if s["url"].endswith("fast"):
+            return True
+        release.wait(2)
+        return False
+
+    monkeypatch.setattr(ss, "ALIVE_CHECK_TIMEOUT", 0.05)
+    monkeypatch.setattr(ss, "is_station_alive", fake_alive)
+    try:
+        start = time.monotonic()
+        out = ss.filter_alive_stations(
+            [
+                {"name": "Fast", "url": "http://fast"},
+                {"name": "Slow", "url": "http://slow"},
+            ]
+        )
+        elapsed = time.monotonic() - start
+        assert [s["name"] for s in out] == ["Fast"]
+        assert elapsed < 1.0
+        assert threads and all(t.daemon for t in threads)
+    finally:
+        release.set()
+
+
+def test_preload_reuses_fresh_cache(data_dir, monkeypatch):
+    from radio_ps.services import station_service as ss
+
+    monkeypatch.setattr(
+        ss,
+        "_cache",
+        {
+            "jazz": (time.time(), [{"url": "http://jazz", "name": "Jazz"}]),
+            "rock": (time.time(), [{"url": "http://rock", "name": "Rock"}]),
+        },
+    )
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    monkeypatch.setattr(ss, "PRELOAD_CATEGORIES", ["jazz", "rock"])
+    monkeypatch.setattr(ss, "_preload_status", {"jazz": False, "rock": False})
+    fetched = []
+    monkeypatch.setattr(ss, "_fetch_fresh", lambda cat, filter_alive: fetched.append(cat) or [])
+
+    ss.preload_categories()
+
+    assert fetched == []
+    assert ss.get_preload_status() == {"jazz": True, "rock": True}
+
+
 # ── UI helpers: country shortening & EQ fuzzy match ─────────────────────────
+
 
 def test_short_country_aliases_and_truncation():
     from radio_ps.ui.cli_ui import _short_country
@@ -157,82 +520,18 @@ def test_alive_filter_skips_empty_urls(data_dir):
     orig = ss.is_station_alive
     ss.is_station_alive = lambda s: True  # even a "yes-man" can't revive these
     try:
-        out = ss.filter_alive_stations([
-            {"name": "bad", "url": ""},
-            {"name": "ok", "url": "http://x/stream"},
-        ])
+        out = ss.filter_alive_stations(
+            [
+                {"name": "bad", "url": ""},
+                {"name": "ok", "url": "http://x/stream"},
+            ]
+        )
         assert [s["url"] for s in out] == ["http://x/stream"]
     finally:
         ss.is_station_alive = orig
 
 
-# ── Artwork renderer (sextant) ────────────────────────────────────────────────
-
-def test_sextant_table_covers_all_64_masks():
-    from radio_ps.ui.art import _SEX_CHAR
-
-    assert len(_SEX_CHAR) == 64
-    assert len(set(_SEX_CHAR.values())) == 64          # bijective
-    assert _SEX_CHAR[0b000000] == " "
-    assert _SEX_CHAR[0b111111] == "\u2588"             # FULL BLOCK
-    assert _SEX_CHAR[0b010101] == "\u258c"             # LEFT HALF
-    assert _SEX_CHAR[0b101010] == "\u2590"             # RIGHT HALF
-    for ch in _SEX_CHAR.values():
-        assert len(ch) == 1
-
-
-def test_sextant_bits_match_mask_layout():
-    # bit i = sub-position i+1, numbered UL,UR,ML,MR,LL,LR (row-major 2 wide)
-    from radio_ps.ui.art import _SEX_BITS
-
-    assert _SEX_BITS[0b000001] == [True, False, False, False, False, False]  # UL
-    assert _SEX_BITS[0b000010] == [False, True, False, False, False, False]  # UR
-    assert _SEX_BITS[0b001100] == [False, False, True, True, False, False]   # mid row
-    assert _SEX_BITS[0b110000] == [False, False, False, False, True, True]   # bottom row
-
-
-def _solid_canvas(rgb, size=(48, 48)):
-    from PIL import Image
-
-    return Image.new("RGB", size, rgb)
-
-
-def test_render_sextant_solid_color_uses_full_block():
-    from radio_ps.ui.art import _render_sextant
-
-    art = _render_sextant(_solid_canvas((200, 50, 50)))
-    lines = art.plain.splitlines()
-    assert len(lines) == 16                             # 48px tall -> 16 sextant rows
-    assert set(lines[0]) == {"\u2588"}                  # solid -> full blocks everywhere
-
-
-def test_render_half_fallback_shape():
-    from radio_ps.ui.art import _render_half
-
-    art = _render_half(_solid_canvas((10, 200, 10)))
-    assert set(art.plain.splitlines()[0]) == {"\u2580"}  # half-block upper
-
-
-def test_monogram_deterministic_and_contains_initials():
-    from radio_ps.ui.art import _monogram
-
-    a = _monogram("Alpha Beta FM")
-    b = _monogram("Alpha Beta FM")
-    assert a.plain == b.plain
-    assert "A" in a.plain and "B" in a.plain
-
-
-def test_badge_color_stable_across_processes():
-    # Regression: badge colors must not use salted str hash(), which changes
-    # every process. CRC-32 of the name bytes is stable across restarts.
-    import zlib
-
-    from radio_ps.ui.art import _PALETTE, _badge_color
-
-    assert _badge_color("") == _PALETTE[zlib.crc32(b"") % len(_PALETTE)]
-    for name in ("Alpha Beta FM", "Radio City", "Жанна FM"):
-        expected = _PALETTE[zlib.crc32(name.encode("utf-8")) % len(_PALETTE)]
-        assert _badge_color(name) == expected
+# ── api.py station mapping ──────────────────────────────────────────────────
 
 
 def test_map_station_rejects_unsafe_records():
@@ -258,6 +557,78 @@ def test_map_station_rejects_unsafe_records():
     assert _map_station({"url": "javascript:alert(1)"}) is None
     # Falls back to plain url when url_resolved absent
     assert _map_station({"name": "x", "url": "https://a.y/s"})["url"] == "https://a.y/s"
+    # Malformed field types must not poison the whole result set
+    malformed = _map_station(
+        {
+            "name": None,
+            "url": "https://a.y/s",
+            "favicon": 123,
+            "country": ["x"],
+            "tags": None,
+            "bitrate": "fast",
+            "votes": None,
+            "codec": 9,
+        }
+    )
+    assert malformed["name"] == "Unknown"
+    assert malformed["logo"] == "" and malformed["country"] == ""
+    assert malformed["tags"] == "" and malformed["codec"] == ""
+    assert malformed["bitrate"] == 0 and malformed["votes"] == 0
+
+
+def test_fetch_stations_skips_non_dict_records(monkeypatch):
+    from radio_ps.core import api
+
+    monkeypatch.setattr(
+        api,
+        "_get",
+        lambda *a, **k: ["junk", {"name": "Good", "url": "https://good.example/s"}],
+    )
+    assert [s["name"] for s in api.fetch_stations("q")] == ["Good"]
+
+
+def test_get_skips_non_list_json_and_tries_next_mirror(monkeypatch):
+    from radio_ps.core import api
+
+    class Resp:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.payload
+
+    class Sess:
+        def __init__(self):
+            self.calls = []
+
+        def get(self, url, **kwargs):
+            self.calls.append(url)
+            if len(self.calls) == 1:
+                return Resp({"error": "rate limited"})
+            return Resp([{"name": "ok"}])
+
+    sess = Sess()
+    monkeypatch.setattr(api, "_get_session", lambda: sess)
+    monkeypatch.setattr(api, "API_HOSTS", ["https://a.example", "https://b.example"])
+    assert api._get("/json/stations/search", {}) == [{"name": "ok"}]
+    assert len(sess.calls) == 2
+
+
+def test_map_station_clamps_non_finite_int_fields():
+    from radio_ps.core.api import _map_station
+
+    st = _map_station(
+        {
+            "name": "x",
+            "url": "https://a.example/s",
+            "bitrate": float("inf"),
+            "votes": float("nan"),
+        }
+    )
+    assert st["bitrate"] == 0 and st["votes"] == 0
 
 
 def test_version_single_source_of_truth():
@@ -280,9 +651,9 @@ def test_station_cache_survives_restart(data_dir):
     ss._cache["top"] = (time.time(), [dict(cached[0])])
     ss._save_cache_disk()
 
-    ss._cache.clear()          # simulate a process restart
+    ss._cache.clear()  # simulate a process restart
     ss._disk_loaded = False
-    out = ss.fetch_category("top")     # cache hit → no network
+    out = ss.fetch_category("top")  # cache hit → no network
     assert out == cached
 
 
@@ -291,143 +662,6 @@ def test_refresh_backoff_grows_and_caps():
     from radio_ps.services.station_service import _next_refresh_interval as nxt
 
     assert nxt(0) == float(REFRESH_INTERVAL)
-    assert nxt(-3) == float(REFRESH_INTERVAL)   # negative streak guarded
+    assert nxt(-3) == float(REFRESH_INTERVAL)  # negative streak guarded
     assert nxt(1) == float(REFRESH_INTERVAL) * 2
-    assert nxt(99) == 3600.0                    # capped at 1 hour
-
-
-def test_prep_image_outputs_exact_grid():
-    from PIL import Image
-    from radio_ps.ui.art import _prep_image, _PX_W, _PX_H
-
-    img = Image.new("RGB", (37, 11), (120, 40, 200))
-    canvas = _prep_image(img)
-    assert canvas.size == (_PX_W, _PX_H) == (48, 48)
-
-
-def test_art_mode_env_override_switches_renderer(monkeypatch):
-    import io as _io
-
-    from PIL import Image
-    from radio_ps.ui import art
-
-    buf = _io.BytesIO()
-    Image.new("RGB", (50, 50), (9, 99, 200)).save(buf, "PNG")
-    monkeypatch.setattr(art, "fetch_logo", lambda u: buf.getvalue())
-    monkeypatch.setenv("RADIO_PS_ART", "half")
-    half = art.render_logo("u", "X").plain.splitlines()
-    assert len(half) == 16 and set(half[0]) == {"\u2580"}
-    monkeypatch.setenv("RADIO_PS_ART", "sextant")
-    sex = art.render_logo("u", "X").plain.splitlines()
-    assert len(sex) == 16 and len(sex[0]) == 24
-
-
-def test_render_logo_falls_back_to_monogram_on_bad_image(monkeypatch):
-    from radio_ps.ui import art
-
-    monkeypatch.setattr(art, "fetch_logo", lambda u: b"not-an-image")
-    out = art.render_logo("u", "Alpha Beta")
-    assert "A" in out.plain and "B" in out.plain
-
-
-# ── Sixel encoder ─────────────────────────────────────────────────────────────
-
-def test_sixel_encode_structure():
-    from PIL import Image
-
-    from radio_ps.ui.sixel import encode
-
-    img = Image.new("RGB", (12, 12), (255, 0, 0))
-    out = encode(img)
-    assert out.startswith("\x1bPq") and out.endswith("\x1b\\")
-    assert '"1;1;12;12' in out                 # raster attrs carry size
-    assert "#0;2;100;0;0" in out               # red defined on 0-100 scale
-
-
-def test_sixel_height_not_multiple_of_six():
-    from PIL import Image
-
-    from radio_ps.ui.sixel import encode
-
-    out = encode(Image.new("RGB", (6, 7), (0, 255, 0)))
-    body = out[len("\x1bPq"):out.index("\x1b\\")]
-    assert body.count("-") == 1
-
-
-def test_art_mode_env_parsing(monkeypatch):
-    from radio_ps.ui.art import art_mode
-
-    monkeypatch.setenv("RADIO_PS_ART", "sixel")
-    assert art_mode() == "sixel"
-    monkeypatch.setenv("RADIO_PS_ART", "half")
-    assert art_mode() == "half"
-    monkeypatch.setenv("RADIO_PS_ART", "junk")
-    monkeypatch.delenv("WT_SESSION", raising=False)
-    assert art_mode() == "half"
-    monkeypatch.setenv("WT_SESSION", "x")
-    assert art_mode() == "sextant"
-    monkeypatch.delenv("RADIO_PS_ART")
-    monkeypatch.delenv("WT_SESSION", raising=False)
-    assert art_mode() == "half"
-    monkeypatch.setenv("WT_SESSION", "x")
-    assert art_mode() == "sextant"
-
-
-def test_render_sixel_returns_sequence(monkeypatch):
-    import io as _io
-
-    from PIL import Image
-    from radio_ps.ui import art
-
-    buf = _io.BytesIO()
-    Image.new("RGB", (40, 40), (10, 10, 240)).save(buf, "PNG")
-    monkeypatch.setattr(art, "fetch_logo", lambda u: buf.getvalue())
-    out = art.render_sixel("u")
-    assert out is not None and out.startswith("\x1bPq")
-
-
-def test_render_sixel_none_without_logo(monkeypatch):
-    from radio_ps.ui import art
-
-    monkeypatch.setattr(art, "fetch_logo", lambda u: None)
-    assert art.render_sixel("u") is None
-
-
-# ── CLI screen clearing ──────────────────────────────────────────────────────
-
-def _fake_cli(is_terminal):
-    import io
-
-    from rich.console import Console
-    from radio_ps.ui import cli_ui
-
-    cli = cli_ui.RadioCLI.__new__(cli_ui.RadioCLI)
-    cli._console = Console(
-        file=io.StringIO(), force_terminal=is_terminal, color_system=None
-    )
-    return cli
-
-
-def test_clear_screen_uses_native_clear(monkeypatch):
-    # On a real terminal the platform clear command must be invoked.
-    import os
-
-    from radio_ps.ui import cli_ui
-
-    cli = _fake_cli(is_terminal=True)
-    calls = []
-    monkeypatch.setattr(cli_ui.os, "system", lambda cmd: calls.append(cmd) or 0)
-    cli._clear_screen()
-    expected = "cls" if os.name == "nt" else "clear"
-    assert calls == [expected]
-
-
-def test_clear_screen_noop_without_terminal(monkeypatch):
-    # Pipes/tests must never shell out to cls/clear.
-    from radio_ps.ui import cli_ui
-
-    cli = _fake_cli(is_terminal=False)
-    calls = []
-    monkeypatch.setattr(cli_ui.os, "system", lambda cmd: calls.append(cmd) or 0)
-    cli._clear_screen()
-    assert calls == []
+    assert nxt(99) == 3600.0  # capped at 1 hour

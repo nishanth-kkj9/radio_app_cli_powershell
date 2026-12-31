@@ -35,15 +35,26 @@ def _map_station(s: dict) -> dict | None:
     stream_url = s.get("url_resolved") or s.get("url", "")
     if not stream_url or not is_safe_url(stream_url):
         return None
+
+    def _text(key: str) -> str:
+        value = s.get(key, "")
+        return value.strip() if isinstance(value, str) else ""
+
+    def _int(key: str) -> int:
+        try:
+            return int(s.get(key, 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+
     return {
-        "name":    s.get("name", "Unknown").strip(),
-        "url":     stream_url,
-        "logo":    _clean_favicon(s.get("favicon", "")),
-        "country": s.get("country", "").strip(),
-        "tags":    s.get("tags",    "").strip(),
-        "bitrate": s.get("bitrate", 0),
-        "votes":   s.get("votes",   0),
-        "codec":   s.get("codec",   "").strip(),
+        "name": _text("name") or "Unknown",
+        "url": stream_url,
+        "logo": _clean_favicon(s.get("favicon", "")),
+        "country": _text("country"),
+        "tags": _text("tags"),
+        "bitrate": _int("bitrate"),
+        "votes": _int("votes"),
+        "codec": _text("codec"),
     }
 
 
@@ -59,7 +70,7 @@ def _get_session() -> requests.Session:
             allowed_methods=["GET"],
         )
         adapter = HTTPAdapter(max_retries=retry)
-        _session.mount("http://",  adapter)
+        _session.mount("http://", adapter)
         _session.mount("https://", adapter)
     return _session
 
@@ -75,15 +86,15 @@ def is_safe_url(url: str) -> bool:
 
 def _clean_favicon(raw: str) -> str:
     """Sanitize a favicon URL from Radio Browser API."""
-    if not raw:
+    if not isinstance(raw, str) or not raw:
         return ""
     url = raw.strip()
     if url.lower() in _BAD_FAVICON:
         return ""
     # Fix doubled URLs: e.g., "https://...https://..."
     last_https = url.rfind("https://", 1)
-    last_http  = url.rfind("http://",  1)
-    last_pos   = max(last_https, last_http)
+    last_http = url.rfind("http://", 1)
+    last_pos = max(last_https, last_http)
     if last_pos > 0:
         url = url[last_pos:]
     try:
@@ -107,8 +118,12 @@ def _get(path: str, params: dict, timeout: int = API_TIMEOUT) -> list:
                 verify=True,
             )
             r.raise_for_status()
-            return r.json()
-        except requests.exceptions.RequestException as e:
+            data = r.json()
+            if not isinstance(data, list):
+                last_err = ValueError(f"unexpected JSON type {type(data).__name__}")
+                continue
+            return data
+        except (requests.exceptions.RequestException, ValueError) as e:
             last_err = e
             continue
     log(f"API failed on all mirrors: {last_err}", "error")
@@ -121,42 +136,21 @@ def fetch_stations(query: str, limit: int = 30) -> list[dict]:
         data = _get(
             "/json/stations/search",
             {
-                "name":       query,
-                "limit":      limit,
+                "name": query,
+                "limit": limit,
                 "hidebroken": "true",
-                "order":      "clickcount",
-                "reverse":    "true",
+                "order": "clickcount",
+                "reverse": "true",
             },
         )
         stations = []
         for s in data:
+            if not isinstance(s, dict):
+                continue
             mapped = _map_station(s)
             if mapped:
                 stations.append(mapped)
         return stations
     except Exception as e:
         log(f"API fetch error for '{query}': {e}", "error")
-        return []
-
-
-def fetch_stations_by_tag(tag: str, limit: int = 30) -> list[dict]:
-    """Fetch stations by genre tag (more accurate than name search for genres)."""
-    try:
-        data = _get(
-            "/json/stations/bytag/" + tag,
-            {
-                "limit":      limit,
-                "hidebroken": "true",
-                "order":      "clickcount",
-                "reverse":    "true",
-            },
-        )
-        stations = []
-        for s in data:
-            mapped = _map_station(s)
-            if mapped:
-                stations.append(mapped)
-        return stations
-    except Exception as e:
-        log(f"API tag fetch error for '{tag}': {e}", "error")
         return []

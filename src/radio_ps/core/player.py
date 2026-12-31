@@ -27,32 +27,30 @@ from radio_ps.core.config import (
     RECONNECT_DELAYS,
 )
 from radio_ps.core.equalizer import Equalizer
+from radio_ps.core.vlc_locator import find_vlc_dir
 from radio_ps.utils.logger import log
 
 
 # ── VLC import with friendly error ────────────────────────────────────────────
 
+
 def _ensure_vlc_path() -> None:
     """Add VLC's install directory to PATH/DLL search so python-vlc can find libvlc.dll."""
     if sys.platform != "win32":
         return
-    candidates = [
-        r"C:\Program Files\VideoLAN\VLC",
-        r"C:\Program Files (x86)\VideoLAN\VLC",
-        os.path.expandvars(r"%LOCALAPPDATA%\Programs\VideoLAN\VLC"),
-    ]
-    for path in candidates:
-        if os.path.isfile(os.path.join(path, "libvlc.dll")):
-            if path not in os.environ.get("PATH", ""):
-                os.environ["PATH"] = path + ";" + os.environ.get("PATH", "")
-            # Also needed for Python 3.8+ DLL loading on Windows
-            try:
-                os.add_dll_directory(path)
-            except (AttributeError, OSError):
-                pass
-            log(f"VLC found at: {path}", "debug")
-            return
-    log("VLC not found in common paths; hoping it is on PATH", "warning")
+    path = find_vlc_dir()
+    if not path:
+        log("VLC not found in registry, PATH, or standard folders", "warning")
+        return
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if path not in entries:
+        os.environ["PATH"] = path + ";" + os.environ.get("PATH", "")
+    # Also needed for Python 3.8+ DLL loading on Windows
+    try:
+        os.add_dll_directory(path)
+    except (AttributeError, OSError):
+        pass
+    log(f"VLC found at: {path}", "debug")
 
 
 _ensure_vlc_path()
@@ -75,31 +73,41 @@ except Exception as _e:
 
 # ── VLC state sets ─────────────────────────────────────────────────────────────
 
-_ACTIVE_STATES = frozenset({
-    vlc.State.Opening,
-    vlc.State.Buffering,
-    vlc.State.Playing,
-    vlc.State.Paused,
-})
+# How long a freshly-started sout recorder may sit in Opening/Buffering before
+# we assume the capture never began (used to guard `recording` + `stoprec`).
+RECORD_GRACE_SECONDS = 3.0
+STALL_TIMEOUT = 30.0
 
-_ERROR_STATES = frozenset({
-    vlc.State.Error,
-    vlc.State.Ended,
-})
+_ACTIVE_STATES = frozenset(
+    {
+        vlc.State.Opening,
+        vlc.State.Buffering,
+        vlc.State.Playing,
+        vlc.State.Paused,
+    }
+)
+
+_ERROR_STATES = frozenset(
+    {
+        vlc.State.Error,
+        vlc.State.Ended,
+    }
+)
 
 _STATE_LABELS = {
     vlc.State.NothingSpecial: "idle",
-    vlc.State.Opening:        "opening",
-    vlc.State.Buffering:      "buffering",
-    vlc.State.Playing:        "playing",
-    vlc.State.Paused:         "paused",
-    vlc.State.Stopped:        "stopped",
-    vlc.State.Ended:          "ended",
-    vlc.State.Error:          "error",
+    vlc.State.Opening: "opening",
+    vlc.State.Buffering: "buffering",
+    vlc.State.Playing: "playing",
+    vlc.State.Paused: "paused",
+    vlc.State.Stopped: "stopped",
+    vlc.State.Ended: "ended",
+    vlc.State.Error: "error",
 }
 
 
 # ── RadioPlayer ────────────────────────────────────────────────────────
+
 
 class RadioPlayer:
     """
@@ -122,48 +130,47 @@ class RadioPlayer:
     """
 
     def __init__(self, on_permanent_failure: Optional[Callable[[str], None]] = None):
-        self._on_failure  = on_permanent_failure
-        self._volume      = 70
-        self._muted       = False
-        self.equalizer    = Equalizer()
-        self._eq_obj      = None   # Keep VLC EQ object alive (prevent GC)
+        self._on_failure = on_permanent_failure
+        self._volume = 70
+        self._muted = False
+        self.equalizer = Equalizer()
+        self._eq_obj = None  # Keep VLC EQ object alive (prevent GC)
 
         self._current_url: str | None = None
-        self._intentional_stop        = False
-        self.reconnecting             = False
-        self._reconnect_count         = 0
-        self._play_start              = 0.0
+        self._intentional_stop = False
+        self.reconnecting = False
+        self._reconnect_count = 0
+        self._play_start = 0.0
+        self._play_attempt = 0
 
-        self._vlc_lock       = threading.RLock()
+        self._vlc_lock = threading.RLock()
         self._reconnect_lock = threading.Lock()
-        self._monitor_gen    = 0
+        self._monitor_gen = 0
 
         # Recording
         self._rec_player: vlc.MediaPlayer | None = None
-        self._rec_instance: vlc.Instance | None  = None
-        self._rec_path: str | None               = None
+        self._rec_instance: vlc.Instance | None = None
+        self._rec_path: str | None = None
+        self._rec_started: float = 0.0
+        self._rec_ever_playing: bool = False
 
         # Create VLC instance + player
-        self._instance: vlc.Instance     = vlc.Instance(*VLC_INSTANCE_ARGS)
-        self._player:   vlc.MediaPlayer  = self._instance.media_player_new()
-        self._media:    vlc.Media | None = None
+        self._instance: vlc.Instance = vlc.Instance(*VLC_INSTANCE_ARGS)
+        self._player: vlc.MediaPlayer = self._instance.media_player_new()
+        self._media: vlc.Media | None = None
 
         # Attach VLC event callbacks
         em = self._player.event_manager()
-        em.event_attach(vlc.EventType.MediaPlayerEncounteredError,
-                        self._on_vlc_error)
-        em.event_attach(vlc.EventType.MediaPlayerEndReached,
-                        self._on_vlc_end)
-        em.event_attach(vlc.EventType.MediaPlayerPlaying,
-                        self._on_vlc_playing)
-        em.event_attach(vlc.EventType.MediaPlayerBuffering,
-                        self._on_vlc_buffering)
+        em.event_attach(vlc.EventType.MediaPlayerEncounteredError, self._on_vlc_error)
+        em.event_attach(vlc.EventType.MediaPlayerEndReached, self._on_vlc_end)
+        em.event_attach(vlc.EventType.MediaPlayerPlaying, self._on_vlc_playing)
+        em.event_attach(vlc.EventType.MediaPlayerBuffering, self._on_vlc_buffering)
 
         # EQ change → re-apply automatically
         self.equalizer.set_on_change_callback(self._apply_eq)
 
         # Health monitor
-        self._health_stop   = threading.Event()
+        self._health_stop = threading.Event()
         self._health_thread = threading.Thread(
             target=self._health_loop, daemon=True, name="vlc-health"
         )
@@ -199,7 +206,7 @@ class RadioPlayer:
         if self._reconnect_count > 0:
             log(f"Stream recovered after {self._reconnect_count} attempt(s)", "info")
         self._reconnect_count = 0
-        self.reconnecting     = False
+        self.reconnecting = False
 
     def _on_vlc_buffering(self, event):
         log("VLC: buffering…", "debug")
@@ -217,10 +224,12 @@ class RadioPlayer:
             self._player.stop()
             self._intentional_stop = False
 
-            self._current_url     = url
+            self._current_url = url
             self._reconnect_count = 0
-            self._play_start      = time.time()
-            self._monitor_gen    += 1
+            self.reconnecting = False
+            self._play_start = time.time()
+            self._monitor_gen += 1
+            self._play_attempt += 1
 
             # Build media with per-item network options
             media = self._instance.media_new(url)
@@ -247,12 +256,12 @@ class RadioPlayer:
 
     def stop(self):
         self._intentional_stop = True
-        self.reconnecting      = False
+        self.reconnecting = False
         with self._vlc_lock:
             self._player.stop()
-        self._current_url     = None
+        self._current_url = None
         self._reconnect_count = 0
-        self._monitor_gen    += 1
+        self._monitor_gen += 1
 
     # ── Pause / Resume ────────────────────────────────────────────────────────
 
@@ -266,9 +275,12 @@ class RadioPlayer:
             return None
         with self._vlc_lock:
             state = self._player.get_state()
-            if state in (vlc.State.Playing, vlc.State.Paused):
-                self._player.pause()   # libvlc pause() toggles
-                return self._player.get_state() == vlc.State.Paused
+            if state == vlc.State.Playing:
+                self._player.pause()  # libvlc pause() toggles
+                return True
+            if state == vlc.State.Paused:
+                self._player.pause()
+                return False
         return None
 
     def is_paused(self) -> bool:
@@ -283,13 +295,40 @@ class RadioPlayer:
 
     def _health_loop(self):
         """Periodic state check; triggers recovery if stream silently stalls."""
-        while not self._health_stop.is_set():
-            time.sleep(HEALTH_INTERVAL)
-            if self._intentional_stop or not self._current_url:
-                continue
-            state = self._player.get_state()
-            if state in _ERROR_STATES and not self.reconnecting:
-                self._recover_playback(f"Health check: state={_STATE_LABELS.get(state, state)}")
+        stalled_url = None
+        stalled_attempt = -1
+        stalled_since = 0.0
+        while not self._health_stop.wait(HEALTH_INTERVAL):
+            try:
+                if self._intentional_stop or not self._current_url:
+                    stalled_url = None
+                    stalled_since = 0.0
+                    continue
+                state = self._player.get_state()
+                url = self._current_url
+                if state in _ERROR_STATES:
+                    stalled_url = None
+                    stalled_since = 0.0
+                    self._recover_playback(f"Health check: state={_STATE_LABELS.get(state, state)}")
+                    continue
+                if state in (vlc.State.Opening, vlc.State.Buffering):
+                    now = time.monotonic()
+                    attempt = self._play_attempt
+                    if stalled_url != url or stalled_attempt != attempt or not stalled_since:
+                        stalled_url = url
+                        stalled_attempt = attempt
+                        stalled_since = now
+                    elif now - stalled_since >= STALL_TIMEOUT:
+                        self._recover_playback(
+                            f"Health check: stalled in {_STATE_LABELS.get(state, state)}"
+                        )
+                        stalled_url = None
+                        stalled_since = 0.0
+                else:
+                    stalled_url = None
+                    stalled_since = 0.0
+            except Exception as e:
+                log(f"Health check error: {e}", "debug")
 
     # ── Recovery ──────────────────────────────────────────────────────────────
 
@@ -297,46 +336,63 @@ class RadioPlayer:
         if self._intentional_stop or not self._current_url:
             return
         if not self._reconnect_lock.acquire(blocking=False):
-            return   # Another recovery is already in progress
+            return  # Another recovery is already in progress
+        gen = self._monitor_gen
+        url = self._current_url
         try:
-            self.reconnecting      = True
-            self._reconnect_count += 1
-
-            if self._reconnect_count > MAX_RECONNECT:
-                log(f"{reason} — max reconnect attempts reached", "error")
+            with self._vlc_lock:
                 url = self._current_url
-                self.stop()
+                gen = self._monitor_gen
+                if self._intentional_stop or not url:
+                    return
+                self.reconnecting = True
+                self._reconnect_count += 1
+                attempt = self._reconnect_count
+
+            if attempt > MAX_RECONNECT:
+                log(f"{reason} — max reconnect attempts reached", "error")
+                with self._vlc_lock:
+                    if self._current_url != url or self._monitor_gen != gen:
+                        return
+                    self.stop()
                 if self._on_failure and url:
                     self._on_failure(url)
                 return
 
-            delay = RECONNECT_DELAYS[
-                min(self._reconnect_count - 1, len(RECONNECT_DELAYS) - 1)
-            ]
+            delay = RECONNECT_DELAYS[min(attempt - 1, len(RECONNECT_DELAYS) - 1)]
             log(
-                f"{reason} — reconnecting in {delay}s "
-                f"(attempt {self._reconnect_count}/{MAX_RECONNECT})",
+                f"{reason} — reconnecting in {delay}s (attempt {attempt}/{MAX_RECONNECT})",
                 "warning",
             )
             time.sleep(delay)
 
-            if self._intentional_stop or not self._current_url:
-                return
-
-            url = self._current_url
             with self._vlc_lock:
-                media = self._instance.media_new(url)
-                media.add_option(":network-caching=3000")
-                media.add_option(":http-reconnect")
-                self._player.set_media(media)
-                self._media = media
-                self._player.play()
-                self._player.audio_set_volume(0 if self._muted else self._volume)
-                self._apply_eq()
+                if self._intentional_stop or self._current_url != url or self._monitor_gen != gen:
+                    return
+                if not self.reconnecting:
+                    return  # Stream recovered on its own during the backoff delay
+                try:
+                    media = self._instance.media_new(url)
+                    media.add_option(":network-caching=3000")
+                    media.add_option(":http-reconnect")
+                    self._player.set_media(media)
+                    self._media = media
+                    self._play_attempt += 1
+                    self._player.play()
+                    self._player.audio_set_volume(0 if self._muted else self._volume)
+                    self._apply_eq()
+                except Exception as e:
+                    log(f"Reconnect attempt failed: {e}", "error")
+                    self.reconnecting = False
 
         finally:
             # reconnecting flag is cleared by _on_vlc_playing or if we gave up
-            if self._reconnect_count > MAX_RECONNECT:
+            if (
+                self._reconnect_count > MAX_RECONNECT
+                or self._monitor_gen != gen
+                or self._current_url != url
+                or self._intentional_stop
+            ):
                 self.reconnecting = False
             self._reconnect_lock.release()
 
@@ -356,11 +412,14 @@ class RadioPlayer:
         self._player.audio_set_volume(0 if self._muted else self._volume)
         return self._muted
 
+    def is_muted(self) -> bool:
+        return self._muted
+
     # ── State ─────────────────────────────────────────────────────────────────
 
     def is_playing(self) -> bool:
         if self.reconnecting:
-            return True   # Show as active while reconnecting
+            return True  # Show as active while reconnecting
         if self._intentional_stop or not self._current_url:
             return False
         return self._player.get_state() in _ACTIVE_STATES
@@ -384,8 +443,8 @@ class RadioPlayer:
         if not self._media:
             return {"title": "", "artist": ""}
         now_playing = (self._media.get_meta(vlc.Meta.NowPlaying) or "").strip()
-        title       = (self._media.get_meta(vlc.Meta.Title)      or "").strip()
-        artist      = (self._media.get_meta(vlc.Meta.Artist)     or "").strip()
+        title = (self._media.get_meta(vlc.Meta.Title) or "").strip()
+        artist = (self._media.get_meta(vlc.Meta.Artist) or "").strip()
         # NowPlaying (ICY StreamTitle) is the most useful for radio
         return {"title": now_playing or title, "artist": artist}
 
@@ -413,7 +472,7 @@ class RadioPlayer:
             eq.set_amp_at_index(float(gain), i)
 
         self._player.set_equalizer(eq)
-        self._eq_obj = eq   # Prevent GC — libvlc holds a raw pointer!
+        self._eq_obj = eq  # Prevent GC — libvlc holds a raw pointer!
         log(f"EQ applied via libvlc: {self.equalizer.current_preset}", "debug")
 
     # ── Recording ─────────────────────────────────────────────────────────────
@@ -425,10 +484,13 @@ class RadioPlayer:
         """
         if not is_safe_url(url):
             return False
+        if not output_path or any(ch in ',{}"' or ord(ch) < 32 for ch in output_path):
+            log(f"Recording rejected: unsafe output path {output_path!r}", "error")
+            return False
         self.stop_recording()
 
         self._rec_instance = vlc.Instance("--no-video", "--quiet")
-        self._rec_player   = self._rec_instance.media_player_new()
+        self._rec_player = self._rec_instance.media_player_new()
 
         # Transcode to MP3 while capturing so the saved file is ALWAYS a valid
         # .mp3 regardless of source codec — plain `mux=raw` passthrough only
@@ -444,6 +506,8 @@ class RadioPlayer:
         result = self._rec_player.play()
         if result == 0:
             self._rec_path = output_path
+            self._rec_started = time.time()
+            self._rec_ever_playing = False
             log(f"Recording started → {output_path}", "info")
             return True
         else:
@@ -452,32 +516,47 @@ class RadioPlayer:
             return False
 
     def stop_recording(self):
-        """Stop any active recording."""
-        if self._rec_player:
+        """Stop any active recording and return the saved path (or None)."""
+        live = self._finalize_recording()
+        path: str | None = self._rec_path if live else None
+        if path:
+            log(f"Recording stopped. File: {path}", "info")
+        self._rec_path = None
+        self._rec_started = 0.0
+        self._rec_ever_playing = False
+        return path
+
+    def is_recording(self) -> bool:
+        if self._rec_player is None or not self._rec_path:
+            return False
+        if self._rec_player.get_state() not in _ACTIVE_STATES:
+            return False
+        if self._rec_ever_playing:
+            return True
+        # A fresh sout recorder can report Opening while the stream is still
+        # negotiating; it only becomes a real recording once VLC has started
+        # reading data or the grace window has elapsed.
+        if self._rec_player.get_state() in (vlc.State.Playing, vlc.State.Buffering):
+            self._rec_ever_playing = True
+        return (time.time() - self._rec_started) >= RECORD_GRACE_SECONDS or self._rec_ever_playing
+
+    def _finalize_recording(self) -> bool:
+        """Flush and release the sout recorder; False if capture never started."""
+        live = self.is_recording()
+        if self._rec_player is not None:
             try:
                 self._rec_player.stop()
                 self._rec_player.release()
             except Exception:
                 pass
             self._rec_player = None
-        if self._rec_instance:
+        if self._rec_instance is not None:
             try:
                 self._rec_instance.release()
             except Exception:
                 pass
             self._rec_instance = None
-        if self._rec_path:
-            log(f"Recording stopped. File: {self._rec_path}", "info")
-            saved = self._rec_path
-            self._rec_path = None
-            return saved
-        return None
-
-    def is_recording(self) -> bool:
-        return (
-            self._rec_player is not None
-            and self._rec_player.get_state() in _ACTIVE_STATES
-        )
+        return live
 
     def get_recording_path(self) -> str | None:
         return self._rec_path

@@ -7,7 +7,7 @@ name = "radio-ps"
 dynamic = ["version"]
 description = "PowerShell Radio Pro - Internet radio for Windows PowerShell"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = {text = "MIT"}
 authors = [
     {name = "PowerShell Radio Pro Team"},
@@ -20,8 +20,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Multimedia :: Sound/Audio :: Players",
@@ -29,9 +27,9 @@ classifiers = [
 dependencies = [
     "python-vlc>=3.0.18",
     "rich>=13.7.0",
-    "requests>=2.31.0",
-    "urllib3>=2.0.0",
-    "pillow>=10.0",
+    "requests>=2.34.2",
+    "urllib3>=2.8.1",
+    "pillow>=13.0.0",
 ]
 
 [project.optional-dependencies]
@@ -52,7 +50,7 @@ version = {attr = "radio_ps.__version__"}
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py311"
 extend-exclude = ["venv", "graphify-out"]
 
 [tool.ruff.lint]

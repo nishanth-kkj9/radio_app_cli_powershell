@@ -10,6 +10,14 @@ def test_cli_helpers():
     assert _fmt_elapsed(3661) == "1h 01m 01s"
 
 
+def test_quality_badge_zero_bitrate_placeholder():
+    # Stations with unknown bitrate must show a dash, not an empty cell.
+    from radio_ps.ui.cli_ui import _quality_badge
+
+    assert _quality_badge(0) == "[dim]—[/dim]"
+    assert "—" in _quality_badge(-5)
+
+
 def test_mute_does_not_crash(cli):
     # Regression BUG-01: bare `green` identifier used to raise NameError.
     cli._dispatch("m")
@@ -19,6 +27,36 @@ def test_mute_does_not_crash(cli):
 def test_sort_no_args_does_not_crash(cli):
     # Regression BUG-02: malformed `[red>` markup used to raise MarkupError.
     cli._dispatch("sort")
+
+
+def test_bare_command_usage_hints(cli):
+    import re
+
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    for command, expected in (
+        ("sort", "Usage: sort <name|bitrate|votes|country>"),
+        ("v", "Usage: v <0-100>"),
+        ("sleep", "Usage: sleep <minutes>"),
+    ):
+        c = _capture(cli)
+        cli._dispatch(command)
+        out = ansi.sub("", c.file.getvalue())
+        assert expected in out
+    assert cli._sleep_thread is None
+
+
+def test_log_rejects_zero_and_negative_counts(cli, data_dir, monkeypatch):
+    import re
+
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    log_file = data_dir / "count.log"
+    log_file.write_text("line one\nline two\n", encoding="utf-8")
+    monkeypatch.setattr("radio_ps.ui.cli_ui.get_log_path", lambda: str(log_file))
+    for command in ("log 0", "log -2"):
+        c = _capture(cli)
+        cli._dispatch(command)
+        out = ansi.sub("", c.file.getvalue())
+        assert "line one" not in out and "Usage: log [N]" in out
 
 
 def test_stop_command(cli):
@@ -35,6 +73,103 @@ def test_volume_persisted_on_shutdown(cli):
     cli._dispatch("v 45")
     cli._shutdown()
     assert load_session()["volume"] == 45
+
+
+def test_volume_autosaved_without_shutdown(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._dispatch("v 55")
+    assert load_session()["volume"] == 55
+
+
+def test_station_autosaved_without_shutdown(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [{"name": "X", "url": "http://example.com/s"}]
+    cli._dispatch("p 1")
+    session = load_session()
+    assert session["last_station"]["url"] == "http://example.com/s"
+
+
+def test_esc_strips_terminal_controls():
+    from radio_ps.ui.cli_ui import _esc
+
+    out = _esc("bad\x1b]52;c;QQ==\x07 title\x1b[2J [red]x")
+    assert "\x1b" not in out
+    assert "\x07" not in out
+    assert "\\[red]x" in out
+
+
+def test_station_table_strips_terminal_controls(cli):
+    cli._stations = [
+        {
+            "name": "Bad\x1b]52;c;QQ==\x07 Station",
+            "url": "http://x/1",
+            "country": "US\x1b[2J",
+            "bitrate": 128,
+        }
+    ]
+    c = _capture(cli)
+    cli._list_stations()
+    out = c.file.getvalue()
+    assert "\x1b]52" not in out
+    assert "\x1b[2J" not in out
+
+
+def test_now_playing_strips_terminal_controls(cli):
+    station = {
+        "name": "Bad\x1b]0;title\x07 Station",
+        "url": "http://x/1",
+        "country": "US\x1b[2J",
+        "bitrate": 128,
+    }
+    cli._stations = [station]
+    cli._current = 0
+    cli._last_url = "http://x/1"
+    cli._player.get_current_metadata = lambda: {"title": "Song\x1b]52;c;QQ==\x07"}
+    c = _capture(cli)
+    cli._show_now_playing(station)
+    out = c.file.getvalue()
+    assert "\x1b]52" not in out
+    assert "\x1b]0;title" not in out
+    assert "\x1b[2J" not in out
+
+
+def test_station_info_strips_terminal_controls(cli):
+    station = {
+        "name": "Name\x1b]52;c;QQ==\x07",
+        "url": "http://x/1",
+        "country": "US\x1b[2J",
+        "tags": "tag\x1b]0;title\x07",
+        "bitrate": 128,
+    }
+    cli._stations = [station]
+    cli._current = 0
+    cli._last_url = "http://x/1"
+    cli._current_index = lambda: 0
+    c = _capture(cli)
+    cli._show_station_info()
+    out = c.file.getvalue()
+    assert "\x1b]52" not in out
+    assert "\x1b]0;title" not in out
+    assert "\x1b[2J" not in out
+
+
+def test_cli_shows_recovery_warning(cli, data_dir):
+    import json
+
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    (data_dir / "favorites.json").write_text("{bad", encoding="utf-8")
+    (data_dir / "favorites.json.bak").write_text(
+        json.dumps([{"name": "Good", "url": "http://good"}]), encoding="utf-8"
+    )
+    cli._favorites = storage.load_favorites()
+    c = _capture(cli)
+    cli._show_data_warnings()
+    out = _plain(c.file.getvalue())
+    assert "Recovered favorites.json from backup" in out
 
 
 def test_eq_wiring_enables_equalizer(cli):
@@ -61,8 +196,18 @@ def test_pause_resumes_playback(cli):
 
 def test_pause_without_stream_is_safe(cli):
     cli._player._current_url = None
-    cli._dispatch("pause")            # must print an error, not raise
+    cli._dispatch("pause")  # must print an error, not raise
     assert cli._player.toggle_pause() is None
+
+
+def test_toggle_pause_reports_pre_pause_state(cli):
+    player = cli._player
+    player.play("http://example.com/s")
+    player._player.state = "Playing"
+    player._player.pause = lambda: None  # libvlc updates state asynchronously
+    assert player.toggle_pause() is True
+    player._player.state = "Paused"
+    assert player.toggle_pause() is False
 
 
 def test_record_transcodes_to_mp3(cli):
@@ -73,6 +218,227 @@ def test_record_transcodes_to_mp3(cli):
     opts = cli._player._rec_player.media.options
     assert any("acodec=mp3" in str(o) for o in opts)
     cli._player.stop_recording()
+
+
+def test_record_rejects_sout_delimiters(cli):
+    for path in ("bad,path.mp3", "bad{path}.mp3", "bad}path.mp3", 'bad"path.mp3'):
+        assert cli._player.record("http://example.com/stream", path) is False
+        assert cli._player._rec_player is None
+
+
+def test_stop_command_ends_active_recording(cli):
+    # Regression: `stop` used to leave the sout recorder running while the CLI
+    # still claimed to be recording, so the next `record` refused to start.
+    cli._stations = [{"name": "X", "url": "http://example.com/s"}]
+    cli._dispatch("p 1")
+    cli._dispatch("record")
+    assert cli._recording is True
+    cli._dispatch("stop")
+    assert cli._recording is False
+    assert cli._player.get_recording_path() is None
+    assert cli._player.is_recording() is False
+
+
+def test_stoprec_reports_missing_audio(cli):
+    # Regression: `stoprec` used to print "Saved: <path>" for a recorder that
+    # never started capturing and left a zero-byte file behind.
+    cli._stations = [{"name": "X", "url": "http://example.com/s"}]
+    cli._dispatch("p 1")
+    cli._dispatch("record")
+    # Simulate a recorder still sitting in Opening long enough to be stale.
+    cli._player._rec_started = 0.0
+    cli._recording = True
+    cli._cmd_stop_rec()
+    assert cli._recording is False
+
+
+def test_untrusted_markup_is_printed_literally(cli, data_dir, monkeypatch):
+    import re
+
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    cli._stations = [
+        {
+            "name": "[/]",
+            "url": "http://a.example/[x]",
+            "country": "[red]",
+            "tags": "[/]",
+            "bitrate": 128,
+            "codec": "[bold]",
+            "votes": 1,
+        }
+    ]
+    cli._dispatch("p 1")
+
+    c = _capture(cli)
+    cli._dispatch("info")
+    plain = ansi.sub("", c.file.getvalue())
+    assert "Name: [/]" in plain
+    assert "Tags: [/]" in plain
+
+    c = _capture(cli)
+    cli._dispatch("s [/]")
+    assert "No results for '[/]'" in ansi.sub("", c.file.getvalue())
+
+    c = _capture(cli)
+    cli._dispatch("eq [red]")
+    assert "Unknown preset '[red]'" in ansi.sub("", c.file.getvalue())
+
+    c = _capture(cli)
+    cli._dispatch("[/]")
+    assert "Unknown command: [/]" in ansi.sub("", c.file.getvalue())
+
+    log_file = data_dir / "markup.log"
+    log_file.write_text("line [/] [red]\n", encoding="utf-8")
+    monkeypatch.setattr("radio_ps.ui.cli_ui.get_log_path", lambda: str(log_file))
+    c = _capture(cli)
+    cli._dispatch("log")
+    assert "line [/] [red]" in ansi.sub("", c.file.getvalue())
+
+
+def test_play_blocked_while_recording(cli):
+    # Switching stations mid-recording would orphan the recorder.
+    cli._stations = [
+        {"name": "A", "url": "http://a.example/stream"},
+        {"name": "B", "url": "http://b.example/stream"},
+    ]
+    cli._dispatch("p 1")
+    cli._recording = True
+    for command in ("p 2", "n", "b", "r", "2"):
+        cli._dispatch(command)
+        assert cli._player.get_current_url() == "http://a.example/stream"
+
+
+def test_current_station_follows_url_after_sort(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [
+        {"name": "Zulu", "url": "http://z.example/stream"},
+        {"name": "Alpha", "url": "http://a.example/stream"},
+    ]
+    cli._dispatch("p 2")
+    assert cli._player.get_current_url() == "http://a.example/stream"
+
+    _capture(cli)
+    cli._dispatch("sort name")
+    assert cli._current == 0
+
+    c = _capture(cli)
+    cli._dispatch("info")
+    out = c.file.getvalue()
+    assert "Name: Alpha" in _plain(out)
+    assert "http://a.example/stream" in out
+
+    cli._shutdown()
+    assert load_session()["last_station"]["url"] == "http://a.example/stream"
+
+
+def test_stopped_station_follows_url_after_sort(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [
+        {"name": "Zulu", "url": "http://z.example/stream"},
+        {"name": "Alpha", "url": "http://a.example/stream"},
+    ]
+    cli._dispatch("p 1")
+    cli._dispatch("stop")
+    cli._dispatch("sort name")
+    assert cli._current == 1
+
+    c = _capture(cli)
+    cli._dispatch("info")
+    out = c.file.getvalue()
+    assert "Name: Zulu" in _plain(out)
+    assert "http://z.example/stream" in out
+
+    cli._shutdown()
+    assert load_session()["last_station"]["url"] == "http://z.example/stream"
+
+
+def test_current_cleared_when_station_not_in_new_category(cli):
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._favorites = []
+    cli._load_category("favorites")
+    assert cli._current is None
+    _capture(cli)
+    cli._dispatch("now")
+    cli._dispatch("info")
+
+
+def _capture(cli, width=80):
+    """Swap the CLI console for a StringIO-backed one and return it."""
+    import io
+
+    from rich.console import Console
+
+    cli._console = Console(file=io.StringIO(), force_terminal=True, width=width)
+    return cli._console
+
+
+def _plain(text):
+    import re
+
+    return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
+
+
+def test_unknown_category_rejected_without_network(cli):
+    # Regression: `cat zzz` used to trigger a live API query for a category
+    # that cannot exist, then print an empty list with no explanation.
+    c = _capture(cli)
+    cli._dispatch("cat zzz")
+    assert cli._category == "top"  # unchanged
+    out = c.file.getvalue()
+    assert "Unknown category" in out
+    assert "top" in out  # the valid list is shown
+
+
+def test_bare_cat_lists_categories(cli):
+    # Regression: bare `cat` printed nothing at all.
+    c = _capture(cli)
+    cli._dispatch("cat")
+    assert "Categories:" in c.file.getvalue()
+
+
+def test_recent_is_a_reachable_category(cli):
+    # `recent` is advertised in the README/help but was missing from CATEGORIES,
+    # so `cat recent` fell through to a live query.
+    cli._dispatch("cat recent")
+    assert cli._category == "recent"
+
+
+def test_info_without_stations_explains_why(cli):
+    # Regression: `info` returned silently when nothing was loaded.
+    c = _capture(cli)
+    cli._dispatch("info")
+    out = c.file.getvalue()
+    assert "No stations loaded" in out or "No station selected" in out
+
+
+def test_mute_echo_follows_player_state(cli):
+    # Regression: the label was derived from toggle_mute()'s return, so a
+    # second press could report the opposite of the audio state.
+    c = _capture(cli)
+    cli._dispatch("m")
+    assert cli._player.is_muted() is True
+    cli._dispatch("m")
+    assert cli._player.is_muted() is False
+    out = c.file.getvalue()
+    assert "Mute: ON" in out and "Mute: OFF" in out
+
+
+def test_station_table_fits_narrow_console(cli):
+    # Regression: fixed 42-wide Station column overflowed a 50-column console.
+    import re
+
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    c = _capture(cli, width=50)
+    cli._stations = [
+        {"name": f"Station {i}", "url": f"http://x/{i}", "country": "Germany", "bitrate": 128}
+        for i in range(45)
+    ]
+    cli._list_stations()
+    out = ansi.sub("", c.file.getvalue())
+    assert all(len(line) <= 50 for line in out.splitlines())
 
 
 def test_eq_partial_preset_matches(cli):
@@ -108,14 +474,595 @@ def test_record_sanitizes_filename(cli):
     assert "evilnamemp3" in p or "evilname" in p
 
 
+def test_sleep_rejects_zero_and_negative(cli):
+    c = _capture(cli)
+    cli._cmd_sleep(["0"])
+    cli._cmd_sleep(["-1"])
+    assert c.file.getvalue().count("Usage") == 2
+    assert cli._sleep_thread is None
+
+
+def test_cancelled_sleep_timer_does_not_stop_playback(cli, monkeypatch):
+    import threading
+
+    import radio_ps.ui.cli_ui as ui_mod
+
+    started_first = threading.Event()
+    started_second = threading.Event()
+    release_first = threading.Event()
+    release_second = threading.Event()
+    stops = []
+    call_lock = threading.Lock()
+    calls = [0]
+
+    def fake_sleep(_seconds):
+        with call_lock:
+            calls[0] += 1
+            call = calls[0]
+        if call == 1:
+            started_first.set()
+            release_first.wait(2)
+        else:
+            started_second.set()
+            release_second.wait(2)
+
+    monkeypatch.setattr(ui_mod.time, "sleep", fake_sleep)
+    cli._player.stop = lambda: stops.append(True)
+
+    cli._cmd_sleep(["1"])
+    first = cli._sleep_thread
+    assert started_first.wait(2)
+
+    cli._cmd_sleep(["1"])
+    second = cli._sleep_thread
+    assert started_second.wait(2)
+
+    release_first.set()
+    first.join(timeout=2)
+    assert not first.is_alive()
+    assert stops == []
+
+    cli._sleep_cancel.set()
+    release_second.set()
+    second.join(timeout=2)
+
+
+def test_pending_reconnect_does_not_restart_new_station(cli, monkeypatch):
+    import threading
+
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    entered = threading.Event()
+    release = threading.Event()
+    orig_sleep = player_mod.time.sleep
+
+    def fake_sleep(seconds):
+        if threading.current_thread().name == "recover-test":
+            entered.set()
+            release.wait(2)
+        else:
+            orig_sleep(seconds)
+
+    monkeypatch.setattr(player_mod.time, "sleep", fake_sleep)
+    player.play("http://a.example/stream")
+    calls = []
+    orig_play = player._player.play
+
+    def spy_play():
+        calls.append(1)
+        return orig_play()
+
+    player._player.play = spy_play
+    t = threading.Thread(
+        target=player._recover_playback,
+        args=("test",),
+        name="recover-test",
+        daemon=True,
+    )
+    t.start()
+    try:
+        assert entered.wait(2)
+        assert player.reconnecting is True
+        player.play("http://b.example/stream")
+        assert player.reconnecting is False
+        calls_after_switch = len(calls)
+        release.set()
+        t.join(2)
+    finally:
+        release.set()
+        t.join(2)
+
+    assert not t.is_alive()
+    assert len(calls) == calls_after_switch
+    assert player.get_current_url() == "http://b.example/stream"
+    assert player.reconnecting is False
+
+
+def test_reconnect_uses_attempt_delay(cli, monkeypatch):
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    player.play("http://a.example/stream")
+    delays = []
+    monkeypatch.setattr(player_mod, "RECONNECT_DELAYS", [0.01, 0.02])
+    monkeypatch.setattr(player_mod.time, "sleep", lambda seconds: delays.append(seconds))
+
+    player._recover_playback("first")
+    player._recover_playback("second")
+
+    assert delays == [0.01, 0.02]
+    assert player._reconnect_count == 2
+    assert player.get_current_url() == "http://a.example/stream"
+    player._on_vlc_playing(None)
+    assert player._reconnect_count == 0
+    assert player.reconnecting is False
+
+
+def test_health_check_recovers_stalled_opening(monkeypatch):
+    import threading
+
+    import radio_ps.core.player as player_mod
+
+    monkeypatch.setattr(player_mod, "HEALTH_INTERVAL", 0.01)
+    monkeypatch.setattr(player_mod, "STALL_TIMEOUT", 0.03)
+    player = player_mod.RadioPlayer()
+    try:
+        called = threading.Event()
+        reasons = []
+
+        def fake_recover(reason):
+            reasons.append(reason)
+            called.set()
+
+        player._recover_playback = fake_recover
+        assert player.play("http://a.example/stream")
+        player._player.state = "Opening"
+        assert called.wait(1)
+        assert "stalled in opening" in reasons[0]
+    finally:
+        player.shutdown()
+
+
+def test_record_does_not_overwrite_existing_file(cli, data_dir):
+    recordings = data_dir / "recordings"
+    recordings.mkdir(parents=True)
+    existing = recordings / "show.mp3"
+    existing.write_bytes(b"old recording")
+    captured = {}
+
+    def fake_record(url, path):
+        captured["path"] = path
+        return True
+
+    cli._player.record = fake_record
+    cli._player._current_url = "http://example.com/s"
+    cli._cmd_record(["show"])
+    assert captured["path"].endswith("show_2.mp3")
+    assert existing.read_bytes() == b"old recording"
+
+
 def test_dispatch_smoke_all_documented_commands(cli):
     """Every README-documented command routes without raising (stubbed network)."""
     commands = [
-        "h", "ls", "now", "vlcinfo", "datadir", "log", "clean",
-        "preload_status", "info", "m", "sort name", "sort bitrate",
-        "sort votes", "sort country", "stop", "f", "eq", "n", "b", "r",
-        "p", "s foo", "cat top", "v 50", "sleep 1", "sleep 2",
-        "eq custom 1 2 3 4 5 6 7 8 9 10", "eq bass boost", "bogus_cmd",
+        "h",
+        "ls",
+        "now",
+        "vlcinfo",
+        "datadir",
+        "log",
+        "clean",
+        "preload_status",
+        "info",
+        "m",
+        "sort name",
+        "sort bitrate",
+        "sort votes",
+        "sort country",
+        "stop",
+        "f",
+        "eq",
+        "n",
+        "b",
+        "r",
+        "p",
+        "s foo",
+        "cat top",
+        "v 50",
+        "sleep 1",
+        "sleep 2",
+        "eq custom 1 2 3 4 5 6 7 8 9 10",
+        "eq bass boost",
+        "bogus_cmd",
     ]
     for cmd in commands:
         cli._dispatch(cmd)
+
+
+def test_empty_state_messages_are_actionable(cli):
+    c = _capture(cli)
+    cli._dispatch("cat favorites")
+    out = _plain(c.file.getvalue())
+    assert "No favorites yet" in out and "f <n>" in out
+
+    c = _capture(cli)
+    cli._dispatch("cat recent")
+    out = _plain(c.file.getvalue())
+    assert "No recent stations yet" in out and "p <n>" in out
+
+    c = _capture(cli)
+    cli._dispatch("cat top")
+    out = _plain(c.file.getvalue())
+    assert "No stations found" in out and "refresh" in out
+
+
+def test_commands_without_stations_give_guidance(cli):
+    c = _capture(cli)
+    for cmd in ("now", "n", "b", "r", "f"):
+        cli._dispatch(cmd)
+    assert c.file.getvalue().count("No stations loaded") == 5
+
+
+def test_invalid_play_number_reports_range(cli):
+    cli._stations = [
+        {"name": "A", "url": "http://a.example/stream"},
+        {"name": "B", "url": "http://b.example/stream"},
+    ]
+    c = _capture(cli)
+    cli._dispatch("p 99")
+    out = _plain(c.file.getvalue())
+    assert "Invalid station number" in out and "1-2" in out
+
+    c = _capture(cli)
+    cli._dispatch("p abc")
+    out = _plain(c.file.getvalue())
+    assert "Invalid number" in out and "p <n>" in out
+
+
+def test_errors_suggest_next_step(cli):
+    c = _capture(cli)
+    cli._dispatch("bogus")
+    out = _plain(c.file.getvalue())
+    assert "Unknown command: bogus" in out and "Type 'h' for help" in out
+
+    c = _capture(cli)
+    cli._dispatch("s xyz")
+    out = _plain(c.file.getvalue())
+    assert "No results for 'xyz'" in out and "shorter" in out
+
+
+def test_prompt_shows_context_and_recording_badge(cli):
+    cli._category = "jazz"
+    assert "jazz" in cli._prompt()
+    assert "REC" not in cli._prompt()
+    cli._recording = True
+    assert "REC" in cli._prompt()
+
+    class AliveThread:
+        def is_alive(self):
+            return True
+
+    cli._sleep_thread = AliveThread()
+    assert "sleep" in cli._prompt()
+
+
+def test_now_playing_shows_recording_indicator(cli):
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._recording = True
+    cli._recording_path = "/tmp/demo_show.mp3"
+    c = _capture(cli)
+    cli._dispatch("now")
+    import re
+
+    out = re.sub(r"\x1b\[[0-9;]*m", "", c.file.getvalue())
+    assert "REC" in out and "demo_show.mp3" in out
+
+
+def test_sleep_timer_ends_active_recording(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._dispatch("record")
+    assert cli._recording is True
+    monkeypatch.setattr(ui_mod.time, "sleep", lambda _s: None)
+    cli._cmd_sleep(["1"])
+    cli._sleep_thread.join(2)
+    assert not cli._sleep_thread.is_alive()
+    assert cli._recording is False
+    assert cli._recording_path is None
+    assert cli._start_time is None
+    assert cli._player.get_current_url() is None
+
+
+def test_refresh_on_search_keeps_results(cli, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "radio_ps.ui.cli_ui.fetch_category",
+        lambda c, **kw: calls.append(c) or [],
+    )
+    monkeypatch.setattr("radio_ps.ui.cli_ui.refresh_categories", lambda: None)
+    results = [{"name": "Jazz FM", "url": "http://jazz.example/stream"}]
+    cli._stations = list(results)
+    cli._category = "search"
+    cli._dispatch("refresh")
+    assert cli._category == "search"
+    assert cli._stations == results
+    assert calls == []
+
+
+def test_record_accepts_unicode_and_rejects_reserved_names(cli):
+    captured = {}
+
+    def fake_record(url, path):
+        captured["path"] = path
+        return True
+
+    cli._player.record = fake_record
+    cli._player._current_url = "http://example.com/s"
+    cli._cmd_record(["ಹಾಡು"])
+    assert captured["path"].endswith("ಹಾಡು.mp3")
+
+    cli._recording = False
+    c = _capture(cli)
+    cli._cmd_record(["CON"])
+    assert "Invalid recording name" in c.file.getvalue()
+    assert cli._recording is False
+
+
+def test_eq_custom_without_values_shows_usage(cli):
+    c = _capture(cli)
+    cli._dispatch("eq custom")
+    out = _plain(c.file.getvalue())
+    assert "Usage: eq custom" in out
+    assert cli._player.equalizer.enabled is False
+
+
+def test_play_failure_shows_error(cli):
+    cli._stations = [{"name": "Broken FM", "url": "http://broken.example/stream"}]
+    cli._player.play = lambda url: False
+    c = _capture(cli)
+    cli._dispatch("p 1")
+    out = _plain(c.file.getvalue())
+    assert "Could not play" in out and "Broken FM" in out
+    assert cli._last_url is None
+
+
+def test_run_rejects_unknown_start_category(cli):
+    fetched = []
+    cli._fetch_initial = lambda cat: fetched.append(cat)
+    cli._resume_session = lambda: None
+    cli._cmd_loop = lambda: None
+    c = _capture(cli)
+    cli.run("bogus")
+    assert fetched == ["top"]
+    assert cli._category == "top"
+    assert "Unknown category 'bogus'" in _plain(c.file.getvalue())
+
+
+def test_reconnect_aborts_if_stream_self_heals_during_delay(cli, monkeypatch):
+    import threading
+
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    player.play("http://a.example/stream")
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_sleep(seconds):
+        if threading.current_thread().name == "recover-heal":
+            entered.set()
+            release.wait(2)
+
+    monkeypatch.setattr(player_mod.time, "sleep", fake_sleep)
+    calls = []
+    orig_play = player._player.play
+
+    def spy_play():
+        calls.append(1)
+        return orig_play()
+
+    player._player.play = spy_play
+    t = threading.Thread(
+        target=player._recover_playback,
+        args=("test",),
+        name="recover-heal",
+        daemon=True,
+    )
+    t.start()
+    try:
+        assert entered.wait(2)
+        assert player.reconnecting is True
+        player._on_vlc_playing(None)
+        assert player.reconnecting is False
+        release.set()
+        t.join(2)
+    finally:
+        release.set()
+        t.join(2)
+    assert not t.is_alive()
+    assert calls == []
+    assert player.get_current_url() == "http://a.example/stream"
+
+
+def test_recovery_exception_clears_reconnecting(cli, monkeypatch):
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    player.play("http://a.example/stream")
+    monkeypatch.setattr(player_mod.time, "sleep", lambda seconds: None)
+
+    def boom(url):
+        raise RuntimeError("media boom")
+
+    player._instance.media_new = boom
+    player._recover_playback("test")
+    assert player.reconnecting is False
+
+
+def test_health_loop_survives_exceptions(monkeypatch):
+    import time
+
+    import radio_ps.core.player as player_mod
+
+    monkeypatch.setattr(player_mod, "HEALTH_INTERVAL", 0.02)
+    player = player_mod.RadioPlayer()
+    try:
+        assert player.play("http://a.example/stream")
+        calls = []
+        real_get_state = player._player.get_state
+
+        def flaky():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("state boom")
+            return real_get_state()
+
+        player._player.get_state = flaky
+        deadline = time.monotonic() + 1.0
+        while len(calls) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(calls) >= 2
+        assert player._health_thread.is_alive()
+    finally:
+        player.shutdown()
+
+
+def test_health_check_recovers_stalled_opening_while_reconnecting(monkeypatch):
+    import threading
+
+    import radio_ps.core.player as player_mod
+
+    monkeypatch.setattr(player_mod, "HEALTH_INTERVAL", 0.01)
+    monkeypatch.setattr(player_mod, "STALL_TIMEOUT", 0.03)
+    player = player_mod.RadioPlayer()
+    try:
+        called = threading.Event()
+        reasons = []
+        player._recover_playback = lambda reason: (reasons.append(reason), called.set())
+        assert player.play("http://a.example/stream")
+        player.reconnecting = True
+        player._player.state = "Opening"
+        assert called.wait(1)
+        assert "stalled in opening" in reasons[0]
+    finally:
+        player.shutdown()
+
+
+def test_favorite_toggle_removes_existing_favorite(cli):
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    station = {"name": "Jazz FM", "url": "http://jazz.example/stream"}
+    cli._stations = [station]
+    cli._current = 0
+    # Track list membership (index) rather than _current_index() mapping.
+    cli._current_index = lambda: 0
+    save_favorites([station])
+    cli._favorites = [station]
+    c = _capture(cli)
+    cli._dispatch("f")
+    out = _plain(c.file.getvalue())
+    assert "Removed from favorites: Jazz FM" in out
+    assert cli._favorites == []
+    assert load_favorites() == []
+
+
+def test_search_failure_reports_connection_error(cli, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", boom)
+    c = _capture(cli)
+    cli._dispatch("s jazz")
+    out = _plain(c.file.getvalue())
+    assert "Search failed" in out and "connection" in out
+    assert "No results" not in out
+
+
+def test_sleep_restart_reports_restarted(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    class IdleThread:
+        def __init__(self, target=None, daemon=None):
+            self.target = target
+
+        def start(self):
+            pass
+
+        def is_alive(self):
+            return True
+
+    monkeypatch.setattr(ui_mod.threading, "Thread", IdleThread)
+    c = _capture(cli)
+    cli._cmd_sleep(["2"])
+    cli._cmd_sleep(["5"])
+    out = _plain(c.file.getvalue())
+    assert "Sleep timer set: 2 min" in out
+    assert "Sleep timer restarted: 5 min" in out
+    assert "cancelled" not in out
+
+
+def test_volume_and_eq_custom_validate_ranges(cli):
+    cli._player.set_volume(40)
+    c = _capture(cli)
+    cli._dispatch("v 101")
+    out = _plain(c.file.getvalue())
+    assert "Volume must be between 0 and 100" in out
+    assert cli._player.get_volume() == 40
+
+    c = _capture(cli)
+    cli._dispatch("eq custom 1 2")
+    out = _plain(c.file.getvalue())
+    assert "Need exactly 10 band values (got 2)" in out
+
+    c = _capture(cli)
+    cli._dispatch("eq custom " + " ".join(["30"] * 10))
+    out = _plain(c.file.getvalue())
+    assert "between -20 and +20" in out
+    assert cli._player.equalizer.enabled is False
+
+
+def test_narrow_panels_fit_without_overflow(cli):
+    import re
+
+    cli._stations = [
+        {
+            "name": "Station 1 Example Radio Network",
+            "url": "http://x/1",
+            "country": "United States of America",
+            "bitrate": 128,
+        }
+    ]
+    cli._current = 0
+    cli._last_url = "http://x/1"
+    cli._current_index = lambda: 0
+    width = 44
+    for render in (
+        cli._show_welcome,
+        cli._list_stations,
+        cli._show_help,
+        cli._show_eq,
+        cli._show_now_playing,
+        cli._show_eq_presets,
+    ):
+        c = _capture(cli, width=width)
+        render()
+        out = re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", c.file.getvalue())
+        assert all(len(line) <= width for line in out.splitlines()), out
+
+
+def test_station_table_caps_width_on_wide_console(cli):
+    # Regression: uncapped Station column stretched the table to fill wide terminals.
+    import re
+
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    c = _capture(cli, width=160)
+    cli._stations = [
+        {"name": f"Station {i}", "url": f"http://x/{i}", "country": "India", "bitrate": 128}
+        for i in range(10)
+    ]
+    cli._list_stations()
+    out = ansi.sub("", c.file.getvalue())
+    assert max(len(line) for line in out.splitlines()) == 84

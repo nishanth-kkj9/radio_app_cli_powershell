@@ -41,6 +41,22 @@ def session_file() -> str:
 
 
 _migrated = False
+_recovery_warnings: list[str] = []
+
+
+def pop_recovery_warnings() -> list[str]:
+    """Return and clear data-recovery warnings since the last call."""
+    global _recovery_warnings
+    warnings = _recovery_warnings
+    _recovery_warnings = []
+    return warnings
+
+
+def _warn_recovery(message: str) -> None:
+    if message in _recovery_warnings:
+        return
+    _recovery_warnings.append(message)
+    log(message, "warning")
 
 
 def _ensure_migrated() -> None:
@@ -63,13 +79,40 @@ def _ensure_migrated() -> None:
             log(f"Migration of {name} failed: {e}", "warning")
 
 
-# Atomic write helper
+# Atomic write + read helpers
 
-def _atomic_write(path: str, data) -> bool:
+
+def _json_is_valid(path: str) -> bool:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            json.load(f)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _backup_existing(path: str) -> None:
+    if not os.path.exists(path) or not _json_is_valid(path):
+        return
+    bak_tmp = path + ".bak.tmp"
+    try:
+        shutil.copyfile(path, bak_tmp)
+        os.replace(bak_tmp, path + ".bak")
+    except OSError as e:
+        log(f"Failed to back up {path}: {e}", "warning")
+        try:
+            os.remove(bak_tmp)
+        except OSError:
+            pass
+
+
+def _atomic_write(path: str, data, *, keep_backup: bool = True) -> bool:
     tmp = path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
+        if keep_backup:
+            _backup_existing(path)
         os.replace(tmp, path)
         return True
     except OSError as e:
@@ -81,28 +124,89 @@ def _atomic_write(path: str, data) -> bool:
         return False
 
 
-# Favorites
-
-def load_favorites() -> list[dict]:
-    _ensure_migrated()
-    path = fav_file()
+def _read_json(path: str, expected_type: type):
+    """Return (data, error); a missing file returns (None, None)."""
     if not os.path.exists(path):
-        return []
+        return None, None
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if not isinstance(data, list):
-            return []
-        if data and isinstance(data[0], str):
-            return [
-                {"name": "Saved Station", "url": u, "logo": "",
-                 "country": "", "tags": "", "bitrate": 0, "votes": 0}
-                for u in data if isinstance(u, str) and u
-            ]
-        return [d for d in data if isinstance(d, dict) and d.get("url")]
-    except Exception as e:
-        log(f"Could not load favorites: {e}", "warning")
+        if not isinstance(data, expected_type):
+            return None, ValueError(f"expected {expected_type.__name__}")
+        return data, None
+    except (OSError, ValueError) as e:
+        return None, e
+
+
+def _load_json_with_recovery(path: str, expected_type: type):
+    data, err = _read_json(path, expected_type)
+    if err is None:
+        return data
+    name = os.path.basename(path)
+    backup_data, backup_err = _read_json(path + ".bak", expected_type)
+    if backup_data is not None and backup_err is None:
+        _atomic_write(path, backup_data, keep_backup=False)
+        _warn_recovery(f"Recovered {name} from backup")
+        return backup_data
+    _warn_recovery(f"Could not read {name}: {err}")
+    return None
+
+
+# Station record sanitation for hand-edited / corrupt JSON files
+
+
+_TEXT_FIELDS = ("name", "country", "tags", "codec", "logo")
+_INT_FIELDS = ("bitrate", "votes")
+
+
+def _clean_station(d: object) -> dict | None:
+    """Return a UI-safe station dict, or None when the record is unusable.
+
+    Missing keys stay missing so save/load round-trips stay byte-identical;
+    present keys with malformed types are normalized to safe defaults.
+    """
+    if not isinstance(d, dict):
+        return None
+    url = d.get("url")
+    if not isinstance(url, str) or not url:
+        return None
+    out = dict(d)
+    for key in _TEXT_FIELDS:
+        if key in out and not isinstance(out[key], str):
+            out[key] = "Unknown" if key == "name" else ""
+    for key in _INT_FIELDS:
+        if key in out:
+            try:
+                out[key] = int(out[key])
+            except (TypeError, ValueError, OverflowError):
+                out[key] = 0
+    return out
+
+
+# Favorites
+
+
+def load_favorites() -> list[dict]:
+    _ensure_migrated()
+    data = _load_json_with_recovery(fav_file(), list)
+    if data is None:
         return []
+    if data and isinstance(data[0], str):
+        return [
+            {
+                "name": "Saved Station",
+                "url": u,
+                "logo": "",
+                "country": "",
+                "tags": "",
+                "bitrate": 0,
+                "votes": 0,
+            }
+            for u in data
+            if isinstance(u, str) and u
+        ]
+    cleaned = (_clean_station(d) for d in data)
+    return [s for s in cleaned if s is not None]
 
 
 def save_favorites(data: list[dict]) -> bool:
@@ -111,18 +215,14 @@ def save_favorites(data: list[dict]) -> bool:
 
 # Recently Played
 
+
 def load_recent() -> list[dict]:
     _ensure_migrated()
-    path = recent_file()
-    if not os.path.exists(path):
+    data = _load_json_with_recovery(recent_file(), list)
+    if data is None:
         return []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return [d for d in data if isinstance(d, dict) and d.get("url")][:MAX_RECENT]
-    except Exception as e:
-        log(f"Could not load recent: {e}", "debug")
-        return []
+    cleaned = (_clean_station(d) for d in data)
+    return [s for s in cleaned if s is not None][:MAX_RECENT]
 
 
 def save_recent(data: list[dict]) -> bool:
@@ -131,19 +231,19 @@ def save_recent(data: list[dict]) -> bool:
 
 # Session
 
+
 def load_session() -> dict:
     _ensure_migrated()
     defaults = {"volume": 70, "last_station": None}
-    path = session_file()
-    if not os.path.exists(path):
+    data = _load_json_with_recovery(session_file(), dict)
+    if data is None:
         return defaults
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else defaults
-    except Exception as e:
-        log(f"Could not load session: {e}", "warning")
-        return defaults
+        volume = max(0, min(100, int(data.get("volume", 70))))
+    except (TypeError, ValueError):
+        volume = 70
+    last = _clean_station(data.get("last_station"))
+    return {"volume": volume, "last_station": last}
 
 
 def save_session(volume: int, last_station: dict | None) -> bool:

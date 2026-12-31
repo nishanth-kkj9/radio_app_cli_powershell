@@ -44,12 +44,16 @@ def encode(img) -> str:
             columns.append(masks)
             used.update(masks)
 
-        for color in sorted(used):
+        colors = sorted(used)
+        for ci, color in enumerate(colors):
             parts.append(f"#{color}")
             for masks in columns:
                 m = masks.get(color, 0)
-                # Space keeps column alignment when this color skips a column.
-                parts.append(" " if m == 0 else chr(63 + m))
+                # '?' (mask 0) is a blank sixel column; it advances x to keep
+                # alignment when this color skips the column.
+                parts.append(chr(63 + m))
+            if ci < len(colors) - 1:
+                parts.append("$")  # return to left margin before next color layer
         # '-' advances to the next 6-row band ('$' would re-draw the SAME
         # rows, stacking every band on top of the first).
         parts.append("-" if y0 + 6 < h else "")

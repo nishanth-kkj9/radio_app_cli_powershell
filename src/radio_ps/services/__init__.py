@@ -8,7 +8,6 @@ from radio_ps.services.station_service import (
     start_refresh_timer,
     stop_refresh_timer,
     refresh_categories,
-    get_last_refresh_info,
 )
 
 __all__ = [
@@ -19,5 +18,4 @@ __all__ = [
     "start_refresh_timer",
     "stop_refresh_timer",
     "refresh_categories",
-    "get_last_refresh_info",
 ]

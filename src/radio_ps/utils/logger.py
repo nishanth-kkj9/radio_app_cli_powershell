@@ -8,12 +8,14 @@ unwritable the app keeps running without file logging.
 
 import logging
 import os
+import threading
 from logging.handlers import RotatingFileHandler
 
 from radio_ps.utils.paths import get_app_data_dir
 
 _logger = logging.getLogger("radio_ps")
 _logger.setLevel(logging.DEBUG)
+_handler_lock = threading.Lock()
 
 
 def _log_file() -> str:
@@ -23,19 +25,24 @@ def _log_file() -> str:
 def _ensure_handler() -> None:
     if _logger.handlers:
         return
-    try:
-        os.makedirs(get_app_data_dir(), exist_ok=True)
-        fh = RotatingFileHandler(
-            _log_file(), maxBytes=2_000_000, backupCount=3, encoding="utf-8"
-        )
-        fh.setFormatter(logging.Formatter(
-            "[%(asctime)s] [%(levelname)-7s] %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
-        ))
-        _logger.addHandler(fh)
-    except OSError:
-        # No writable data dir - drop messages instead of crashing the app.
-        _logger.addHandler(logging.NullHandler())
+    with _handler_lock:
+        if _logger.handlers:
+            return
+        try:
+            os.makedirs(get_app_data_dir(), exist_ok=True)
+            fh = RotatingFileHandler(
+                _log_file(), maxBytes=2_000_000, backupCount=3, encoding="utf-8"
+            )
+            fh.setFormatter(
+                logging.Formatter(
+                    "[%(asctime)s] [%(levelname)-7s] %(message)s",
+                    datefmt="%Y-%m-%d %H:%M:%S",
+                )
+            )
+            _logger.addHandler(fh)
+        except OSError:
+            # No writable data dir - drop messages instead of crashing the app.
+            _logger.addHandler(logging.NullHandler())
 
 
 def log(msg: str, level: str = "info") -> None:

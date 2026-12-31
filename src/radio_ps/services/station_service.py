@@ -7,17 +7,17 @@ Key behaviours:
 • filter_alive_stations() uses GET with stream=True (HEAD often fails for audio streams)
 • cache is NEVER overwritten with zero results (stale data preserved on network glitches)
 • refresh timer uses exponential back-off on repeated failures
-• Each alive-check call gets a fresh ThreadPoolExecutor to avoid pool leaks
+• Alive checks and background jobs use daemon threads so quitting never hangs
 """
 
 from __future__ import annotations
 
 import json
 import os
+import queue
 import threading
 import time
 import requests
-from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError
 
 from radio_ps.core.api import fetch_stations
 from radio_ps.core.config import (
@@ -33,21 +33,45 @@ from radio_ps.utils.logger import log
 from radio_ps.utils.paths import get_app_data_dir
 
 # ── In-memory cache: category → (timestamp, [station, …]) ─────────────────────
-_cache:      dict[str, tuple[float, list[dict]]] = {}
-_cache_lock  = threading.Lock()
+_cache: dict[str, tuple[float, list[dict]]] = {}
+_cache_lock = threading.Lock()
 
 # ── Preload status ─────────────────────────────────────────────────────────────
-_preload_status:      dict[str, bool] = {cat: False for cat in PRELOAD_CATEGORIES}
-_preload_status_lock  = threading.Lock()
+_preload_status: dict[str, bool] = {cat: False for cat in PRELOAD_CATEGORIES}
+_preload_status_lock = threading.Lock()
 
-# ── Refresh tracking ───────────────────────────────────────────────────────────
-_last_refresh_time:   float | None = None
-_last_refresh_status: str          = "Never"
-_refresh_status_lock  = threading.Lock()
-
-_refresh_stop_event          = threading.Event()
-_consecutive_zero_alive      = 0
+_refresh_stop_event = threading.Event()
+_consecutive_zero_alive = 0
 _consecutive_zero_alive_lock = threading.Lock()
+
+ALIVE_CHECK_TIMEOUT = 90.0
+
+
+def _run_on_daemons(items: list, fn, max_workers: int = MAX_WORKERS) -> queue.Queue:
+    """Run fn(item) on daemon threads; queue emits (item, result, error) triples.
+
+    Daemon workers let the process exit immediately on quit even when an API
+    request or liveness check is still blocked in the background.
+    """
+    work: queue.Queue = queue.Queue()
+    done: queue.Queue = queue.Queue()
+    for item in items:
+        work.put(item)
+
+    def worker() -> None:
+        while True:
+            try:
+                item = work.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                done.put((item, fn(item), None))
+            except Exception as e:
+                done.put((item, None, e))
+
+    for _ in range(min(max_workers, len(items))):
+        threading.Thread(target=worker, daemon=True, name="station-worker").start()
+    return done
 
 
 # ── Disk persistence ───────────────────────────────────────────────────────────
@@ -67,14 +91,11 @@ def _save_cache_disk() -> None:
         path = _cache_file()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with _cache_lock:
-            payload = {
-                cat: {"t": ts, "stations": sts}
-                for cat, (ts, sts) in _cache.items()
-            }
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False)
-        os.replace(tmp, path)
+            payload = {cat: {"t": ts, "stations": sts} for cat, (ts, sts) in _cache.items()}
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(payload, f, ensure_ascii=False)
+            os.replace(tmp, path)
     except (OSError, TypeError, ValueError) as e:
         log(f"Station cache save failed: {e}", "debug")
 
@@ -98,8 +119,7 @@ def _load_cache_disk() -> None:
                 try:
                     ts = float(entry["t"])
                     stations = [
-                        s for s in entry["stations"]
-                        if isinstance(s, dict) and s.get("url")
+                        s for s in entry["stations"] if isinstance(s, dict) and s.get("url")
                     ]
                 except (KeyError, TypeError, ValueError):
                     continue
@@ -112,6 +132,7 @@ def _load_cache_disk() -> None:
 
 
 # ── Liveness check ─────────────────────────────────────────────────────────────
+
 
 def is_station_alive(station: dict) -> bool:
     """
@@ -131,7 +152,7 @@ def is_station_alive(station: dict) -> bool:
                 stream=True,
                 allow_redirects=True,
                 headers={
-                    "User-Agent":   "PowerShellRadioPro/2.0",
+                    "User-Agent": "PowerShellRadioPro/2.0",
                     "Icy-MetaData": "1",
                 },
             )
@@ -150,29 +171,35 @@ def filter_alive_stations(stations: list[dict]) -> list[dict]:
     if not stations:
         return []
 
-    results:   dict[str, bool] = {}
-    dead_list: list[str]       = []
+    results: dict[str, bool] = {}
+    dead_list: list[str] = []
+    done_q = _run_on_daemons(stations, is_station_alive)
+    deadline = time.monotonic() + ALIVE_CHECK_TIMEOUT
 
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        future_map = {pool.submit(is_station_alive, s): s for s in stations}
-        try:
-            for future in as_completed(future_map, timeout=90):
-                s = future_map[future]
-                try:
-                    alive = future.result(timeout=15)
-                except Exception as exc:
-                    alive = False
-                    log(f"Alive-check error ({s.get('url','?')}): {exc}", "debug")
-                results[s["url"]] = alive
-                if not alive:
-                    dead_list.append(s.get("name", s.get("url", "?")))
-        except TimeoutError:
-            done = len(results)
+    for _ in range(len(stations)):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             log(
-                f"Alive check timed out; using {done} completed result(s) "
-                f"of {len(stations)}",
+                f"Alive check timed out; using {len(results)} completed result(s) of "
+                f"{len(stations)}",
                 "warning",
             )
+            break
+        try:
+            s, alive, exc = done_q.get(timeout=remaining)
+        except queue.Empty:
+            log(
+                f"Alive check timed out; using {len(results)} completed result(s) of "
+                f"{len(stations)}",
+                "warning",
+            )
+            break
+        if exc is not None:
+            alive = False
+            log(f"Alive-check error ({s.get('url', '?')}): {exc}", "debug")
+        results[s["url"]] = bool(alive)
+        if not alive:
+            dead_list.append(s.get("name", s.get("url", "?")))
 
     ordered = [s for s in stations if results.get(s["url"], False)]
 
@@ -186,11 +213,12 @@ def filter_alive_stations(stations: list[dict]) -> list[dict]:
 
 # ── Category fetching ──────────────────────────────────────────────────────────
 
+
 def _fetch_fresh(category: str, filter_alive: bool) -> list[dict]:
     """Fetch stations for a category from Radio Browser API, dedup, optionally alive-filter."""
     queries = QUERY_MAP.get(category, [category])
-    raw:  list[dict] = []
-    seen: set[str]   = set()
+    raw: list[dict] = []
+    seen: set[str] = set()
 
     for q in queries:
         try:
@@ -227,46 +255,53 @@ def fetch_category(
 
     fresh = _fetch_fresh(category, filter_alive)
 
-    # CRITICAL: never overwrite cache with empty results
-    if fresh or category not in _cache:
+    if fresh:
         with _cache_lock:
             _cache[category] = (time.time(), fresh.copy())
         if category in PRELOAD_CATEGORIES:
             with _preload_status_lock:
                 _preload_status[category] = True
-        if fresh:
-            _save_cache_disk()
+        _save_cache_disk()
     else:
         log(f"Got 0 results for '{category}' — preserving old cache", "warning")
         with _cache_lock:
-            if category in _cache:
-                _, cached = _cache[category]
-                return cached.copy()
+            entry = _cache.get(category)
+            if entry is not None:
+                return entry[1].copy()
 
     return fresh
 
 
 # ── Preload ────────────────────────────────────────────────────────────────────
 
+
 def preload_categories() -> None:
     """Load all preload categories in parallel (called once at startup)."""
     log("Background preload starting…", "info")
+    _load_cache_disk()
 
     def _load_one(cat: str) -> tuple[str, int]:
         try:
-            stations = fetch_category(cat, filter_alive=True, use_cache=False)
+            stations = fetch_category(cat, filter_alive=True, use_cache=True)
+            if stations:
+                with _preload_status_lock:
+                    if cat in _preload_status:
+                        _preload_status[cat] = True
             log(f"Preloaded '{cat}': {len(stations)} alive stations", "info")
             return cat, len(stations)
         except Exception as e:
             log(f"Preload failed for '{cat}': {e}", "warning")
             return cat, 0
 
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        futures = {pool.submit(_load_one, cat): cat for cat in PRELOAD_CATEGORIES}
-        for future in as_completed(futures):
-            cat, n = future.result()
-            if n == 0:
-                log(f"Preload: 0 stations returned for '{cat}'", "warning")
+    done_q = _run_on_daemons(PRELOAD_CATEGORIES, _load_one)
+    for _ in PRELOAD_CATEGORIES:
+        cat, outcome, exc = done_q.get()
+        if exc is not None:
+            log(f"Preload failed for '{cat}': {exc}", "warning")
+            continue
+        n = outcome[1]
+        if n == 0:
+            log(f"Preload: 0 stations returned for '{cat}'", "warning")
 
     log("Background preload complete.", "info")
 
@@ -278,13 +313,13 @@ def get_preload_status() -> dict[str, bool]:
 
 # ── Periodic refresh ───────────────────────────────────────────────────────────
 
+
 def refresh_categories() -> None:
     global _consecutive_zero_alive
 
     log("Periodic refresh starting…", "info")
-    all_cats   = ["top"] + PRELOAD_CATEGORIES
+    all_cats = ["top"] + PRELOAD_CATEGORIES
     total_alive = 0
-    success     = True
 
     def _refresh_one(cat: str) -> tuple[str, int]:
         try:
@@ -303,13 +338,13 @@ def refresh_categories() -> None:
             log(f"Refresh failed for '{cat}': {e}", "warning")
             return cat, 0
 
-    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-        futures = {pool.submit(_refresh_one, cat): cat for cat in all_cats}
-        for future in as_completed(futures):
-            _, n = future.result()
-            total_alive += n
-            if n == 0:
-                success = False
+    done_q = _run_on_daemons(all_cats, _refresh_one)
+    for _ in all_cats:
+        cat, outcome, exc = done_q.get()
+        if exc is not None:
+            log(f"Refresh failed for '{cat}': {exc}", "warning")
+            continue
+        total_alive += outcome[1]
 
     with _consecutive_zero_alive_lock:
         if total_alive == 0:
@@ -321,20 +356,7 @@ def refresh_categories() -> None:
     if total_alive:
         _save_cache_disk()
 
-    with _refresh_status_lock:
-        global _last_refresh_time, _last_refresh_status
-        _last_refresh_time   = time.time()
-        _last_refresh_status = "OK" if success else "Partial"
-
     log("Periodic refresh complete.", "info")
-
-
-def get_last_refresh_info() -> tuple[str, str]:
-    with _refresh_status_lock:
-        if _last_refresh_time is None:
-            return "Never", "Never"
-        ts = time.strftime("%H:%M:%S", time.localtime(_last_refresh_time))
-        return ts, _last_refresh_status
 
 
 def _next_refresh_interval(streak: int) -> float:
