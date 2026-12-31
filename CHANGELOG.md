@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+All notable user-facing changes are documented here. Implementation-only commits do not need an entry.
 
 ## [Unreleased]
 
@@ -36,24 +36,29 @@ All notable changes to this project will be documented in this file.
 - Replaced deprecated Pillow `Image.getdata()` usage in `_prep_image`
   (scheduled for removal in Pillow 14).
 
+- Rebuilt `README.md` from the current implementation and test suite.
+- Added dedicated architecture, command, configuration, development, and troubleshooting guides.
+- Updated contributor guidance to match the actual Ruff-based toolchain and fake-VLC test strategy.
+- Added security, support, and code-of-conduct documentation.
+- Clarified that the artwork design record under `docs/superpowers/` is historical and that current source/tests are authoritative.
+
+### Repository maintenance
+
+- Standardized issue/PR documentation around the repository's actual Windows/Python workflow.
+
+## [2.0]
+
 ### Changed
-- CI now lints with ruff (`ruff>=0.6` added to dev dependencies).
-- App version now has a single source of truth (`radio_ps.__version__`),
-  wired into `pyproject.toml`, the CLI `--version` flag, and the UI header.
-- Deduplicated station-record mapping in `core/api.py` into one
-  `_map_station()` helper used by both fetchers.
 
-## [2.0] - 2024-06-16
+- Converted to `src/` package layout with `pyproject.toml`.
+- Updated imports to use the `radio_ps` package prefix.
 
-### Changed
-- Converted to src/ package layout with pyproject.toml
-- Updated all imports to use package prefix (radio_ps.X)
-
-## [1.0] - 2024-04-10
+## [1.0]
 
 ### Added
-- Initial release with radio browser API integration
-- VLC-based audio playback
-- Rich terminal UI
-- 10-band equalizer
-- Station favorites and recent history
+
+- Initial Radio Browser integration.
+- VLC-based audio playback.
+- Rich terminal UI.
+- 10-band equalizer.
+- Station favorites and recent history.
