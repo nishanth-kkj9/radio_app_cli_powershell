@@ -220,6 +220,12 @@ def test_record_transcodes_to_mp3(cli):
     cli._player.stop_recording()
 
 
+def test_record_rejects_sout_delimiters(cli):
+    for path in ("bad,path.mp3", "bad{path}.mp3", "bad}path.mp3", 'bad"path.mp3'):
+        assert cli._player.record("http://example.com/stream", path) is False
+        assert cli._player._rec_player is None
+
+
 def test_stop_command_ends_active_recording(cli):
     # Regression: `stop` used to leave the sout recorder running while the CLI
     # still claimed to be recording, so the next `record` refused to start.

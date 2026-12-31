@@ -484,6 +484,9 @@ class RadioPlayer:
         """
         if not is_safe_url(url):
             return False
+        if not output_path or any(ch in ',{}"' or ord(ch) < 32 for ch in output_path):
+            log(f"Recording rejected: unsafe output path {output_path!r}", "error")
+            return False
         self.stop_recording()
 
         self._rec_instance = vlc.Instance("--no-video", "--quiet")
