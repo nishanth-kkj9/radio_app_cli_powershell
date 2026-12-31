@@ -2,7 +2,7 @@
 
 ## What this is
 
-Windows-only internet radio CLI (`radio_ps`, Python 3.9+). Playback via **python-vlc** bindings — no subprocess hacks, that was the abandoned v1 design. Runs in PowerShell with UTF-8/sextant art.
+Windows-only internet radio CLI (`radio_ps`, Python 3.11+). Playback via **python-vlc** bindings — no subprocess hacks, that was the abandoned v1 design. Runs in PowerShell with UTF-8/sextant art.
 
 ## Commands
 

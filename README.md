@@ -1,6 +1,6 @@
 # PowerShell Radio Pro
 
-![Version](https://img.shields.io/badge/version-2.0-blue) ![Python](https://img.shields.io/badge/python-3.9%2B-green) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+![Version](https://img.shields.io/badge/version-2.0-blue) ![Python](https://img.shields.io/badge/python-3.11%2B-green) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 Internet radio player for **Windows PowerShell** — fully native, no WSL2, no Linux tools.
 Built on **python-vlc** (libvlc bindings) for rock-solid audio with zero subprocess hacks.
@@ -19,9 +19,11 @@ Built on **python-vlc** (libvlc bindings) for rock-solid audio with zero subproc
 
 | Requirement | Version | Notes |
 |---|---|---|
-| [Python](https://www.python.org/downloads/) | 3.9+ | Check "Add to PATH" during install |
+| [Python](https://www.python.org/downloads/) | 3.11+ | Check "Add to PATH" during install |
 | [VLC](https://www.videolan.org/vlc/) | 3.x 64-bit | Must match Python bitness |
 | Windows Terminal | any | Recommended for Unicode/color/sextant glyphs |
+
+Runtime dependency versions are pinned in `requirements.txt`.
 
 ## Quick Start
 
@@ -48,9 +50,10 @@ The launcher locates Python and VLC, installs missing packages, and starts the a
 
 ```powershell
 pip install -e .
-python -m radio_ps            # Top Charts
-python -m radio_ps -c jazz    # specific category
-python -m radio_ps --check    # diagnose installation
+python -m radio_ps                # Top Charts
+python -m radio_ps -c jazz        # specific category
+python -m radio_ps --check        # diagnose VLC, storage, and data files
+python -m radio_ps --check --online  # also test Radio Browser API reachability
 ```
 
 ## Commands
@@ -146,13 +149,17 @@ All data lives in `%APPDATA%\PowerShellRadioPro\`:
 | `cache\logos\` | Downloaded station logos |
 | `radio_log.txt` | Rotating log (2MB × 3 files) |
 
+JSON files keep a `.bak` backup on each save. Corrupt files restore from `.bak`
+automatically and show a one-time warning at startup.
+
 ## Development
 
 ```powershell
-pip install -e .[dev]
+pip install -e .[dev]          # dev setup; runtime pins in requirements.txt
 ruff check src tests scripts   # lint (CI gate 1)
 pytest                         # unit + CLI tests (CI gate 2)
 python scripts/selfcheck.py    # headless full-feature self-check
+python scripts/vlc_smoke.py    # real libvlc play/stop smoke test (needs VLC)
 ```
 
 Tests inject a fake `vlc` module via `tests/conftest.py`, so they run on machines without VLC. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -162,18 +169,19 @@ Tests inject a fake `vlc` module via `tests/conftest.py`, so they run on machine
 ```
 .
 ├── pyproject.toml          # Package config (src layout, deps)
+├── requirements.txt        # Pinned runtime dependency lock
 ├── Start-Radio.ps1         # PowerShell launcher
 ├── src/radio_ps/
 │   ├── main.py             # Entry point, arg parsing
-│   ├── core/               # player (libvlc), api, equalizer, config
+│   ├── core/               # player (libvlc), api, equalizer, config, vlc_locator
 │   ├── services/           # station_service (cache, preload, liveness)
 │   ├── ui/                 # cli_ui (Rich REPL), art (sextant renderer), sixel
 │   └── utils/              # logger, storage (atomic JSON), paths
 ├── tests/                  # pytest suite (fake vlc)
-└── scripts/selfcheck.py    # Headless feature self-check
+└── scripts/                 # selfcheck.py + vlc_smoke.py
 ```
 
-Entry points: `python -m radio_ps [-c category] [--check] [--version]` and the
+Entry points: `python -m radio_ps [-c category] [--check [--online]] [--version]` and the
 console script `radio` (installed by `pip install -e .`).
 
 ### Why python-vlc instead of cvlc + RC socket?
@@ -193,7 +201,8 @@ status output. v2.0 uses libvlc bindings directly:
 **`libvlc not found`**
 - Install VLC 64-bit from [videolan.org](https://www.videolan.org/vlc/)
 - Confirm Python bitness matches: `python -c "import struct; print(struct.calcsize('P')*8)"`
-- Or add VLC to PATH: `$env:PATH += ";C:\Program Files\VideoLAN\VLC"`
+- VLC is auto-detected from the Windows registry, `PATH`, or standard install folders, so custom drives (e.g. `E:\program_files\VLC`) work without changes.
+- Or add VLC to PATH: `$env:PATH += ";<your VLC folder>"`
 
 **`python-vlc is not installed`**
 

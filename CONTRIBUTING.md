@@ -4,6 +4,8 @@ Thank you for your interest in contributing!
 
 ## Development Setup
 
+Requires Python 3.11+ and 64-bit VLC. Pinned runtime versions are in `requirements.txt`.
+
 ```powershell
 # Clone the repository
 git clone https://github.com/your-username/radio_app_cli_powershell.git
