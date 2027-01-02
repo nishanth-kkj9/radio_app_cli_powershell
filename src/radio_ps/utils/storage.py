@@ -155,7 +155,17 @@ def _load_json_with_recovery(path: str, expected_type: type):
 # Station record sanitation for hand-edited / corrupt JSON files
 
 
-_TEXT_FIELDS = ("name", "country", "tags", "codec", "logo")
+_TEXT_FIELDS = (
+    "name",
+    "country",
+    "tags",
+    "codec",
+    "logo",
+    "stationuuid",
+    "countrycode",
+    "language",
+    "homepage",
+)
 _INT_FIELDS = ("bitrate", "votes")
 
 

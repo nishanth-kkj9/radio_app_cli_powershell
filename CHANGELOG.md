@@ -5,6 +5,11 @@ All notable user-facing changes are documented here. Implementation-only commits
 ## [Unreleased]
 
 ### Added
+- Stations now keep their Radio Browser `stationuuid`, `countrycode`,
+  `language` and `homepage` fields (so saved favorites retain them too).
+- Each play is reported once to Radio Browser's click endpoint
+  (`/json/url/<uuid>`) on a background thread, as the API's client guide asks.
+  Set `RADIO_PS_NO_CLICKS=1` to turn this off.
 - Startup now announces the resumed last station (`Resumed: <name>`), and
   `--no-resume` skips resuming it.
 - VLC is auto-detected from the Windows registry, `PATH`, or standard install

@@ -34,6 +34,17 @@ Selects artwork rendering mode.
 | `half` | Half-block compatibility renderer |
 | anything else | Falls back to compatibility behavior |
 
+### `RADIO_PS_NO_CLICKS`
+
+Set to `1` to stop the app from reporting play clicks to Radio Browser
+(`/json/url/<stationuuid>`). By default each play is reported once; the click
+count is what Radio Browser uses to rank the "Top" list.
+
+```powershell
+$env:RADIO_PS_NO_CLICKS = "1"
+radio
+```
+
 Windows Terminal is recommended for the Unicode/truecolor experience. The launcher explicitly configures UTF-8 input and output.
 
 ## Network settings

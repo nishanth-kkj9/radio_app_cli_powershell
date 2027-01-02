@@ -612,6 +612,94 @@ def test_fetch_category_swallows_network_failure(data_dir, monkeypatch):
     assert ss.fetch_category("jazz", use_cache=False) == []
 
 
+def test_map_station_keeps_radio_browser_identity_fields():
+    from radio_ps.core.api import _map_station
+
+    st = _map_station(
+        {
+            "stationuuid": " 11111111-2222-3333-4444-555555555555 ",
+            "name": "X",
+            "url": "https://a.example/s",
+            "countrycode": "IN",
+            "language": "hindi,english",
+            "homepage": "https://a.example/",
+        }
+    )
+    assert st["stationuuid"] == "11111111-2222-3333-4444-555555555555"
+    assert st["countrycode"] == "IN"
+    assert st["language"] == "hindi,english"
+    assert st["homepage"] == "https://a.example/"
+    # Missing / malformed values become empty strings, never None.
+    bare = _map_station({"name": "X", "url": "https://a.example/s", "stationuuid": None})
+    assert bare["stationuuid"] == "" and bare["countrycode"] == ""
+    assert bare["language"] == "" and bare["homepage"] == ""
+
+
+def test_register_click_skips_bad_uuid(monkeypatch):
+    from radio_ps.core import api
+
+    calls = []
+
+    class Sess:
+        def get(self, url, **kwargs):
+            calls.append(url)
+            raise AssertionError("no request expected for a bad UUID")
+
+    monkeypatch.setattr(api, "_get_session", lambda: Sess())
+    monkeypatch.delenv("RADIO_PS_NO_CLICKS", raising=False)
+    for bad in ("", "not-a-uuid", "1234", "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"):
+        api.register_click(bad)
+    assert calls == []
+
+
+def test_register_click_requests_url_endpoint(monkeypatch):
+    from radio_ps.core import api
+
+    calls = []
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"ok": True, "url": "https://a.example/s"}
+
+    class Sess:
+        def get(self, url, **kwargs):
+            calls.append(url)
+            return Resp()
+
+    monkeypatch.setattr(api, "_get_session", lambda: Sess())
+    monkeypatch.setattr(api, "get_api_hosts", lambda force=False: ["https://de1.example"])
+    monkeypatch.delenv("RADIO_PS_NO_CLICKS", raising=False)
+    uuid = "11111111-2222-3333-4444-555555555555"
+    api.register_click(uuid)
+    assert calls == [f"https://de1.example/json/url/{uuid}"]
+
+
+def test_register_click_respects_env_and_never_raises(monkeypatch):
+    from radio_ps.core import api
+
+    calls = []
+
+    class Sess:
+        def get(self, url, **kwargs):
+            calls.append(url)
+            raise api.requests.exceptions.ConnectionError("offline")
+
+    monkeypatch.setattr(api, "_get_session", lambda: Sess())
+    monkeypatch.setattr(api, "get_api_hosts", lambda force=False: ["https://de1.example"])
+    uuid = "11111111-2222-3333-4444-555555555555"
+
+    monkeypatch.setenv("RADIO_PS_NO_CLICKS", "1")
+    api.register_click(uuid)
+    assert calls == []
+
+    monkeypatch.delenv("RADIO_PS_NO_CLICKS", raising=False)
+    api.register_click(uuid)  # must not raise even though the network is down
+    assert calls == [f"https://de1.example/json/url/{uuid}"]
+
+
 def test_fetch_stations_skips_non_dict_records(monkeypatch):
     from radio_ps.core import api
 

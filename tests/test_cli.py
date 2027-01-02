@@ -1207,6 +1207,44 @@ def test_ctrl_c_at_empty_prompt_quits(cli, monkeypatch):
     cli._cmd_loop()  # returns (shuts down) instead of looping forever
 
 
+def test_click_registered_once_per_user_play(cli, monkeypatch):
+    """Task 10: a play registers one click, even across reconnect events."""
+    import radio_ps.ui.cli_ui as ui_mod
+
+    clicks = []
+    monkeypatch.setattr(ui_mod, "register_click", clicks.append)
+    uuid = "11111111-2222-3333-4444-555555555555"
+    cli._stations = [{"name": "A", "url": "http://a.example/stream", "stationuuid": uuid}]
+    cli._dispatch("p 1")
+    # The fake play() fires Playing once; a reconnect would fire it again.
+    cli._on_playing("http://a.example/stream")
+    cli._on_playing("http://a.example/stream")
+    assert clicks == [uuid]
+
+    cli._dispatch("p 1")  # a new user-initiated play registers again
+    assert clicks == [uuid, uuid]
+
+
+def test_click_registration_runs_in_background(cli, monkeypatch):
+    import threading
+
+    import radio_ps.ui.cli_ui as ui_mod
+
+    seen_threads = []
+    done = threading.Event()
+
+    def fake_register(token):
+        seen_threads.append(threading.current_thread())
+        done.set()
+
+    monkeypatch.setattr(ui_mod, "register_click", fake_register)
+    uuid = "11111111-2222-3333-4444-555555555555"
+    cli._stations = [{"name": "A", "url": "http://a.example/stream", "stationuuid": uuid}]
+    cli._dispatch("p 1")
+    assert done.wait(2)
+    assert seen_threads[0] is not threading.main_thread()
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

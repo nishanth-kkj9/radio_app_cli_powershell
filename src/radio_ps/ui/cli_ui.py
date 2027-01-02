@@ -35,7 +35,7 @@ from rich import box
 from radio_ps import __version__
 from radio_ps.core.config import CATEGORIES
 from radio_ps.core.player import RadioPlayer
-from radio_ps.core.api import fetch_stations
+from radio_ps.core.api import fetch_stations, register_click
 from radio_ps.services.station_service import (
     fetch_category,
     preload_categories,
@@ -239,6 +239,7 @@ class RadioCLI:
         self._category = "top"
         self._favorites: list[dict] = []
         self._recent: list[dict] = []
+        self._click_reported_url: str | None = None
         self._recording = False
         self._recording_path = None
         self._sleep_thread: threading.Thread | None = None
@@ -301,6 +302,7 @@ class RadioCLI:
         self._last_url = url
         prev_station = self._last_station
         self._last_station = last
+        self._click_reported_url = None
         if self._player.play(url):
             self._start_time = time.time()
             self._paused_at = None
@@ -334,6 +336,18 @@ class RadioCLI:
         self._confirmed_station = station
         self._add_recent(station)
         self._save_session()
+        # Report the play once per user-initiated play (reconnects also emit
+        # Playing, but they are not new listens).
+        if self._click_reported_url != url:
+            self._click_reported_url = url
+            token = station.get("stationuuid") or ""
+            if token:
+                threading.Thread(
+                    target=register_click,
+                    args=(token,),
+                    daemon=True,
+                    name="click-register",
+                ).start()
 
     def _show_data_warnings(self) -> None:
         for warning in pop_recovery_warnings():
@@ -591,6 +605,7 @@ class RadioCLI:
         s = self._stations[index]
         prev_station = self._last_station
         self._last_station = s
+        self._click_reported_url = None  # a new play may register a click
         if self._player.play(s["url"]):
             self._current = index
             self._last_url = s["url"]

@@ -4,6 +4,7 @@ core/api.py — Radio Browser API client (multi-mirror, retry, Windows-compatibl
 
 from __future__ import annotations
 
+import os
 import random
 import re
 import threading
@@ -68,6 +69,10 @@ def _map_station(s: dict) -> dict | None:
         "bitrate": _int("bitrate"),
         "votes": _int("votes"),
         "codec": _text("codec"),
+        "stationuuid": _text("stationuuid"),
+        "countrycode": _text("countrycode"),
+        "language": _text("language"),
+        "homepage": _text("homepage"),
     }
 
 
@@ -208,6 +213,40 @@ def _get(path: str, params: dict, timeout: int = API_TIMEOUT) -> list:
             continue
     log(f"API failed on all mirrors: {last_err}", "error")
     raise RadioBrowserError(f"Radio Browser unreachable: {last_err}")
+
+
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def register_click(stationuuid: str) -> None:
+    """Report a play click to Radio Browser (`/json/url/<uuid>`).
+
+    Radio Browser uses clicks to rank stations. The endpoint replies with an
+    object, not a list, so it does not go through ``_get``. Never raises: a
+    click is a nice-to-have and playback must not depend on it. Set
+    ``RADIO_PS_NO_CLICKS=1`` to turn reporting off.
+    """
+    if not isinstance(stationuuid, str) or not _UUID_RE.match(stationuuid):
+        return
+    if os.environ.get("RADIO_PS_NO_CLICKS", "").strip() not in ("", "0"):
+        return
+    try:
+        for host in get_api_hosts():
+            try:
+                r = _get_session().get(
+                    f"{host}/json/url/{stationuuid}",
+                    timeout=(4, API_TIMEOUT),
+                    verify=True,
+                )
+                r.raise_for_status()
+                return
+            except Exception as e:
+                log(f"Click register failed on {host}: {e}", "debug")
+                continue
+    except Exception as e:
+        log(f"Click register error: {e}", "debug")
 
 
 def fetch_stations(query: str, limit: int = 30) -> list[dict]:
