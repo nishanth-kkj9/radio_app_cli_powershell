@@ -11,6 +11,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Block list: `block [n]` hides a station from categories, search and `lucky`
+  (`blocked.json`, keyed by stationuuid or URL); `blocked` lists them and
+  `unblock <n>` restores one. `lucky [tag]` plays a random station
+  (`order=random`) and retries up to three picks that fail to start.
 - Add your own stations with `add <url> [name]`; `export [filename]` writes the
   current list to an M3U in the data directory and `import <path|https-url>`
   loads an M3U file or https playlist (512 KB limit, same URL safety check),

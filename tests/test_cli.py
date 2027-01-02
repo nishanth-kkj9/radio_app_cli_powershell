@@ -1971,6 +1971,109 @@ def test_sleep_timer_fades_and_restores_volume(cli, monkeypatch):
     assert cli._player.get_current_url() is None
 
 
+def test_block_hides_station_after_reload(cli):
+    from radio_ps.ui.cli_ui import RadioCLI
+
+    cli._stations = [
+        {"name": "Good FM", "url": "http://good.example/s", "stationuuid": "u-good"},
+        {"name": "Bad FM", "url": "http://bad.example/s", "stationuuid": "u-bad"},
+    ]
+    c = _capture(cli)
+    cli._dispatch("block 2")
+    assert "Blocked" in _plain(c.file.getvalue())
+    assert [s["name"] for s in cli._stations] == ["Good FM"]
+
+    fresh = RadioCLI()
+    fresh._init_player()
+    fresh._load_data()
+    fresh._stations = [
+        {"name": "Good FM", "url": "http://good.example/s", "stationuuid": "u-good"},
+        {"name": "Bad FM", "url": "http://bad.example/s", "stationuuid": "u-bad"},
+    ]
+    fresh._stations = fresh._filter_blocked()
+    assert [s["name"] for s in fresh._stations] == ["Good FM"]
+
+    c = _capture(fresh)
+    fresh._dispatch("blocked")
+    out = _plain(c.file.getvalue())
+    assert "Bad FM" in out or "u-bad" in out
+
+    c = _capture(fresh)
+    fresh._dispatch("unblock 1")
+    assert "Unblocked" in _plain(c.file.getvalue())
+    assert fresh._blocked == []
+
+
+def test_blocked_station_filtered_from_search_and_lucky(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    cli._blocked = ["u-bad"]
+    monkeypatch.setattr(
+        ui_mod,
+        "search_stations",
+        lambda **kw: [
+            {"name": "Bad FM", "url": "http://bad.example/s", "stationuuid": "u-bad"},
+            {"name": "Good FM", "url": "http://good.example/s", "stationuuid": "u-good"},
+        ],
+    )
+    _capture(cli)
+    cli._dispatch("s anything")
+    assert [s["name"] for s in cli._stations] == ["Good FM"]
+
+    cli._stations = []
+    _capture(cli)
+    cli._dispatch("lucky jazz")
+    assert cli._player.get_current_url() == "http://good.example/s"
+    assert cli._category == "lucky"
+
+
+def test_lucky_retries_up_to_three_times(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    results = [
+        [{"name": "Dead 1", "url": "http://d1.example/s"}],
+        [{"name": "Dead 2", "url": "http://d2.example/s"}],
+        [{"name": "Alive 3", "url": "http://a3.example/s"}],
+    ]
+    calls = []
+
+    def fake_search(**kw):
+        calls.append(kw)
+        return results.pop(0) if results else []
+
+    monkeypatch.setattr(ui_mod, "search_stations", fake_search)
+    real_play = cli._player.play
+
+    def play(url):
+        if url in ("http://d1.example/s", "http://d2.example/s"):
+            return False
+        return real_play(url)
+
+    cli._player.play = play
+    _capture(cli)
+    cli._dispatch("lucky")
+    assert len(calls) == 3
+    assert calls[0].get("order") == "random"
+    assert cli._player.get_current_url() == "http://a3.example/s"
+
+
+def test_lucky_gives_up_after_three_failures(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    calls = []
+
+    def fake_search(**kw):
+        calls.append(kw)
+        return [{"name": "Dead", "url": f"http://d{len(calls)}.example/s"}]
+
+    monkeypatch.setattr(ui_mod, "search_stations", fake_search)
+    cli._player.play = lambda url: False
+    c = _capture(cli)
+    cli._dispatch("lucky")
+    assert len(calls) == 3
+    assert "Could not" in _plain(c.file.getvalue()) or "failed" in _plain(c.file.getvalue()).lower()
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

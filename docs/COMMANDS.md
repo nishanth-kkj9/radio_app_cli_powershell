@@ -39,6 +39,10 @@ is running are not logged. Consecutive duplicates are skipped.
 | `add <url> [name]` | Add your own station to the current list (`http`/`https`/`rtsp`/`rtmp`/`mms` only) |
 | `export [filename]` | Write the current list to an M3U file in the data directory (default `stations.m3u`) |
 | `import <path\|https-url>` | Import an M3U playlist from a file or https URL (512 KB limit); merges by URL |
+| `lucky [tag]` | Play a random station (optionally by tag); retries up to 3 picks that fail to start |
+| `block [n]` | Block the station by number (or the current one): hidden from categories, search and `lucky` |
+| `blocked` | List blocked stations |
+| `unblock <n>` | Remove a blocked station |
 | `sort name` | Alphabetical station sort |
 | `sort bitrate` | Sort by bitrate |
 | `sort votes` | Sort by vote count |

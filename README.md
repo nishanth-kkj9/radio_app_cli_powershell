@@ -121,26 +121,29 @@ app does not probe stream URLs itself.
 
 ### Playback
 
-| Command               | Action                                           |
-| --------------------- | ------------------------------------------------ |
-| `<number>` or `p <n>` | Play station by list number                      |
-| `p`                   | Replay the current/last selected station         |
-| `stop`                | Stop playback (also ends an active recording)    |
-| `pause` / `pp`        | Pause / resume playback                          |
-| `<number>` / `p <n>`  | Play a station by list number                    |
-| `stop`                | Stop playback                                    |
-| `pause` / `pp`        | Pause or resume                                  |
-| `n` / `next`          | Next station                                     |
-| `b` / `prev`          | Previous station                                 |
-| `r` / `rand`          | Play a random station                            |
-| `now`                 | Show current station, metadata, and player state |
-| `info`                | Show detailed station information                |
-| `like`                | Save the current track title to history          |
-| `copy`                | Copy the current track title to the clipboard    |
-| `history [N]`         | Show the last N heard track titles               |
-| `add <url> [name]`    | Add your own station                             |
-| `export [file]`       | Write list to M3U in the data directory          |
-| `import <path\|url>`  | Import an M3U file or https playlist             |
+| Command                     | Action                                           |
+| --------------------------- | ------------------------------------------------ |
+| `<number>` or `p <n>`       | Play station by list number                      |
+| `p`                         | Replay the current/last selected station         |
+| `stop`                      | Stop playback (also ends an active recording)    |
+| `pause` / `pp`              | Pause / resume playback                          |
+| `<number>` / `p <n>`        | Play a station by list number                    |
+| `stop`                      | Stop playback                                    |
+| `pause` / `pp`              | Pause or resume                                  |
+| `n` / `next`                | Next station                                     |
+| `b` / `prev`                | Previous station                                 |
+| `r` / `rand`                | Play a random station                            |
+| `now`                       | Show current station, metadata, and player state |
+| `info`                      | Show detailed station information                |
+| `like`                      | Save the current track title to history          |
+| `copy`                      | Copy the current track title to the clipboard    |
+| `history [N]`               | Show the last N heard track titles               |
+| `add <url> [name]`          | Add your own station                             |
+| `export [file]`             | Write list to M3U in the data directory          |
+| `import <path\|url>`        | Import an M3U file or https playlist             |
+| `lucky [tag]`               | Play a random station (retries failed picks)     |
+| `block [n]` / `unblock <n>` | Hide / restore a station                         |
+| `blocked`                   | List blocked stations                            |
 
 ### Browse
 
@@ -247,6 +250,7 @@ See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for terminal behavior and e
 | `favorites.json`      | Saved favorite stations                                                 |
 | `recent.json`         | Recently played (up to 20)                                              |
 | `history.json`        | Track titles heard at the prompt (up to 200)                            |
+| `blocked.json`        | Blocked stations (uuid or URL)                                          |
 | `session.json`        | Last station, volume, EQ preset/custom bands, mute (restored on launch) |
 | `cache\stations.json` | Persisted category caches (survive restarts)                            |
 | `recordings\`         | Stream recordings (transcoded to MP3)                                   |

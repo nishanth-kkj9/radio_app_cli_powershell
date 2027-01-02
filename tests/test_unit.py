@@ -283,6 +283,19 @@ def test_history_drops_malformed_entries(data_dir):
     assert [h["title"] for h in load_history()] == ["OK", "", ""]
 
 
+def test_blocked_list_round_trip_and_recovery(data_dir):
+    from radio_ps.utils import storage
+
+    assert storage.load_blocked() == []
+    assert storage.save_blocked(["uuid-1", "https://a.example/s"]) is True
+    assert storage.load_blocked() == ["uuid-1", "https://a.example/s"]
+
+    storage.pop_recovery_warnings()
+    (data_dir / "blocked.json").write_text("{broken", encoding="utf-8")
+    assert storage.load_blocked() == []
+    assert any("blocked.json" in w for w in storage.pop_recovery_warnings())
+
+
 def test_find_vlc_dir_uses_registry_install(monkeypatch, tmp_path):
     from radio_ps.core import vlc_locator
 

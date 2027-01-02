@@ -68,7 +68,7 @@ def _ensure_migrated() -> None:
     # Legacy dir was <pkg>/radio_ps derived from this file's old parents.
     here = os.path.dirname(os.path.abspath(__file__))
     legacy = os.path.normpath(os.path.join(here, "..", "..", "radio_ps"))
-    for name in ("favorites.json", "recent.json", "session.json"):
+    for name in ("favorites.json", "recent.json", "session.json", "blocked.json"):
         dst = _file(name)
         src = os.path.join(legacy, name)
         try:
@@ -237,6 +237,24 @@ def load_recent() -> list[dict]:
 
 def save_recent(data: list[dict]) -> bool:
     return _atomic_write(recent_file(), data[:MAX_RECENT])
+
+
+# Blocked stations (by stationuuid or URL)
+
+
+def blocked_file() -> str:
+    return _file("blocked.json")
+
+
+def load_blocked() -> list[str]:
+    data = _load_json_with_recovery(blocked_file(), list)
+    if data is None:
+        return []
+    return [k for k in data if isinstance(k, str) and k]
+
+
+def save_blocked(items: list[str]) -> bool:
+    return _atomic_write(blocked_file(), [k for k in items if isinstance(k, str) and k])
 
 
 # Track history (song titles heard, newest last)

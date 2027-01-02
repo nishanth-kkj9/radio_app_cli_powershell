@@ -59,6 +59,8 @@ from radio_ps.utils.storage import (
     save_recent,
     load_history,
     save_history,
+    load_blocked,
+    save_blocked,
     load_session,
     save_session,
     pop_recovery_warnings,
@@ -276,6 +278,10 @@ _COMMAND_NAMES = (
     "add",
     "export",
     "import",
+    "lucky",
+    "block",
+    "blocked",
+    "unblock",
     "record",
     "stoprec",
     "stop",
@@ -437,6 +443,7 @@ class RadioCLI:
         self._recent: list[dict] = []
         self._history: list[dict] = []
         self._history_loaded = False
+        self._blocked: list[str] = []
         self._click_reported_url: str | None = None
         self._recording = False
         self._recording_path = None
@@ -540,6 +547,7 @@ class RadioCLI:
         self._recent = load_recent()
         self._history = load_history()
         self._history_loaded = True
+        self._blocked = load_blocked()
         log(f"Loaded {len(self._favorites)} favorites, {len(self._recent)} recent", "info")
 
     def _save_session(self) -> None:
@@ -663,6 +671,7 @@ class RadioCLI:
             self._stations = self._recent.copy()
         else:
             self._stations = fetch_category(category)
+        self._stations = self._filter_blocked(self._stations)
         self._category = category
         self._page = 0
         self._sync_current()
@@ -703,6 +712,112 @@ class RadioCLI:
         if url and self._last_station and self._last_station.get("url") == url:
             return self._last_station
         return None
+
+    @staticmethod
+    def _station_key(s: dict) -> str:
+        """Block-list key for a station: its uuid when known, else its URL."""
+        return s.get("stationuuid") or s.get("url") or ""
+
+    def _is_blocked(self, s: dict) -> bool:
+        if not self._blocked:
+            return False
+        blocked = set(self._blocked)
+        return any(
+            k and k in blocked for k in (s.get("stationuuid"), s.get("url"))
+        )
+
+    def _filter_blocked(self, stations: list[dict] | None = None) -> list[dict]:
+        """Drop blocked stations from the current list (or a given list)."""
+        items = self._stations if stations is None else stations
+        if not self._blocked:
+            return list(items)
+        return [s for s in items if not self._is_blocked(s)]
+
+    def _cmd_block(self, args: list[str]) -> None:
+        if args:
+            try:
+                idx = int(args[0]) - 1
+            except ValueError:
+                self._console.print("[red]Invalid number[/red] [dim]Usage: block [n][/dim]")
+                return
+            if not 0 <= idx < len(self._stations):
+                hint = f"1-{len(self._stations)}" if self._stations else "load stations first"
+                self._console.print(f"[red]Invalid station number[/red] [dim]Use {hint}.[/dim]")
+                return
+            s = self._stations[idx]
+        else:
+            s = self._current_station()
+            if s is None:
+                self._console.print(
+                    "[yellow]No station selected[/yellow] [dim]— use block <n>[/dim]"
+                )
+                return
+        key = self._station_key(s)
+        if not key:
+            self._console.print("[red]This station has no id or URL to block[/red]")
+            return
+        if key not in self._blocked:
+            self._blocked.append(key)
+        save_blocked(self._blocked)
+        self._stations = [x for x in self._stations if not self._is_blocked(x)]
+        self._sync_current()
+        label = _esc(s.get("name") or s.get("url") or "station")
+        self._console.print(f"[yellow]Blocked: {label}[/yellow]")
+        self._list_stations()
+
+    def _cmd_blocked(self) -> None:
+        if not self._blocked:
+            self._console.print("[dim]No blocked stations.[/dim]")
+            return
+        for i, key in enumerate(self._blocked, 1):
+            self._console.print(f"[dim]{i}.[/dim] {_esc(key)}")
+
+    def _cmd_unblock(self, args: list[str]) -> None:
+        if not args:
+            self._console.print("[red]Usage: unblock <n>[/red]")
+            return
+        try:
+            idx = int(args[0]) - 1
+        except ValueError:
+            self._console.print("[red]Usage: unblock <n>[/red]")
+            return
+        if not 0 <= idx < len(self._blocked):
+            hint = f"1-{len(self._blocked)}" if self._blocked else "nothing is blocked"
+            self._console.print(f"[red]Invalid number[/red] [dim]Use {hint}.[/dim]")
+            return
+        removed = self._blocked.pop(idx)
+        save_blocked(self._blocked)
+        self._console.print(f"[green]Unblocked: {_esc(removed)}[/green]")
+
+    def _cmd_lucky(self, args: list[str]) -> None:
+        tag = args[0] if args else ""
+        attempts = 3
+        for _ in range(attempts):
+            try:
+                with self._console.status("[cyan]Finding a station…[/cyan]", spinner="dots"):
+                    results = search_stations(tag=tag, order="random", limit=20)
+            except Exception as e:
+                log(f"Lucky search failed: {e}", "warning")
+                results = []
+            results = [s for s in results if not self._is_blocked(s)]
+            if not results:
+                self._console.print("[yellow]No playable stations found[/yellow]")
+                return
+            pick = _random.choice(results)
+            before = self._stations
+            self._stations = [pick]
+            self._category = "lucky"
+            self._page = 0
+            if self._play_station(0):
+                return
+            self._stations = before
+            label = _esc(pick.get("name") or pick.get("url", ""))
+            self._console.print(
+                f"[yellow]'{label}' did not start — trying another…[/yellow]"
+            )
+        self._console.print(
+            "[red]Could not start a lucky station[/red] [dim]Try again later.[/dim]"
+        )
 
     def _page_count(self) -> int:
         return max(1, (len(self._stations) + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -854,23 +969,23 @@ class RadioCLI:
             self._sep()
         self._list_stations()
 
-    def _play_station(self, index: int | None = None) -> None:
+    def _play_station(self, index: int | None = None) -> bool:
         if self._recording:
             self._console.print("[yellow]Stop the recording first (stoprec)[/yellow]")
-            return
+            return False
         if index is None:
             index = self._current_index()
         if not self._stations:
             self._console.print(_NO_STATIONS_MSG)
-            return
+            return False
         if index is None:
             self._console.print("[yellow]No station selected[/yellow] [dim]— use p <n>[/dim]")
-            return
+            return False
         if not (0 <= index < len(self._stations)):
             self._console.print(
                 f"[red]Invalid station number[/red] [dim]Use 1-{len(self._stations)}[/dim]"
             )
-            return
+            return False
         s = self._stations[index]
         prev_station = self._last_station
         self._last_station = s
@@ -883,12 +998,13 @@ class RadioCLI:
             self._sep()
             self._show_now_playing(s)
             self._sep()
-        else:
-            self._last_station = prev_station
-            self._console.print(
-                f"[red]Could not play '{_esc(s.get('name') or s.get('url', ''))}'[/red] "
-                "[dim]Try another station or run 'refresh'.[/dim]"
-            )
+            return True
+        self._last_station = prev_station
+        self._console.print(
+            f"[red]Could not play '{_esc(s.get('name') or s.get('url', ''))}'[/red] "
+            "[dim]Try another station or run 'refresh'.[/dim]"
+        )
+        return False
 
     def _show_now_playing(self, s: dict | None = None) -> None:
         if s is None:
@@ -1338,6 +1454,14 @@ class RadioCLI:
             self._cmd_import(args)
         elif cmd == "history":
             self._cmd_history(args)
+        elif cmd == "block":
+            self._cmd_block(args)
+        elif cmd == "blocked":
+            self._cmd_blocked()
+        elif cmd == "unblock":
+            self._cmd_unblock(args)
+        elif cmd == "lucky":
+            self._cmd_lucky(args)
         elif cmd == "like":
             self._cmd_like()
         elif cmd == "copy":
@@ -1431,6 +1555,7 @@ class RadioCLI:
                 "[red]Search failed[/red] [dim]— check your connection and try again.[/dim]"
             )
             return
+        results = self._filter_blocked(results)
         if results:
             self._stations = results
             self._category = "search"
@@ -1966,6 +2091,10 @@ class RadioCLI:
                     ("add <url> [name]", "Add a station of your own to the list"),
                     ("export [file]", "Write the current list to an M3U file in the data dir"),
                     ("import <path|url>", "Import an M3U file or https playlist URL"),
+                    ("lucky [tag]", "Play a random stream (optionally by tag)"),
+                    ("block [n]", "Hide a station from categories, search and lucky"),
+                    ("blocked", "List blocked stations"),
+                    ("unblock <n>", "Remove a blocked station"),
                 ],
             ),
             (
