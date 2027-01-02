@@ -141,6 +141,7 @@ class RadioPlayer:
         self._volume = 70
         self._muted = False
         self._fade = 1.0  # sleep-timer volume multiplier (1.0 = no fade)
+        self._station_volume: int | None = None  # per-station override (None = global)
         self._buffer_seconds = 3  # :network-caching, 1-30 s
         self.equalizer = Equalizer()
         self._eq_obj = None  # Keep VLC EQ object alive (prevent GC)
@@ -464,11 +465,27 @@ class RadioPlayer:
         self._fade = max(0.0, min(1.0, value))
         self._apply_audible_volume()
 
+    def set_station_volume(self, vol: int | None) -> None:
+        """Per-station volume (0-100) applied on top of the global volume.
+
+        Pass None to clear the override and go back to the global volume.
+        The saved/global volume is never changed by this.
+        """
+        if vol is None:
+            self._station_volume = None
+        else:
+            self._station_volume = max(0, min(100, int(vol)))
+        self._apply_audible_volume()
+
+    def get_station_volume(self) -> int | None:
+        return self._station_volume
+
     def _apply_audible_volume(self) -> None:
         if self._muted:
             self._player.audio_set_volume(0)
             return
-        self._player.audio_set_volume(int(round(self._volume * self._fade)))
+        base = self._station_volume if self._station_volume is not None else self._volume
+        self._player.audio_set_volume(int(round(base * self._fade)))
 
     def get_volume(self) -> int:
         return self._volume

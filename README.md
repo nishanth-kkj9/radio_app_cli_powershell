@@ -172,6 +172,7 @@ app does not probe stream URLs itself.
 | Command                   | Action                                           |
 | ------------------------- | ------------------------------------------------ |
 | `v <0-100>`               | Set volume                                       |
+| `v save` / `v clear`      | Save / clear volume for the current favorite     |
 | `m`                       | Toggle mute                                      |
 | `buffer <1-30>`           | Network buffer seconds (next play)               |
 | `f <n>`                   | Toggle favorite for station by number            |

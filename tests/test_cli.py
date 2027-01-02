@@ -2290,6 +2290,65 @@ def test_undo_with_nothing_to_undo(cli):
     assert "Nothing to undo" in _plain(c.file.getvalue())
 
 
+def test_volume_per_station_save_and_apply(cli):
+    """Task 31: `v save` stores volume with the favorite; it applies on play."""
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    cli._stations = [
+        {"name": "Quiet FM", "url": "http://q.example/s"},
+        {"name": "Loud FM", "url": "http://l.example/s"},
+    ]
+    save_favorites([{"name": "Quiet FM", "url": "http://q.example/s"}])
+    cli._favorites = load_favorites()
+    cli._player.set_volume(70)
+    cli._dispatch("p 1")
+    cli._dispatch("v 30")
+    c = _capture(cli)
+    cli._dispatch("v save")
+    assert "Saved" in _plain(c.file.getvalue())
+    fav = next(f for f in load_favorites() if f["url"] == "http://q.example/s")
+    assert fav["volume"] == 30
+
+    # Play the station: its saved volume applies, the global volume is not changed.
+    cli._player.set_volume(70)
+    cli._dispatch("p 1")
+    assert cli._player._player.volume == 30
+    assert cli._player.get_volume() == 70
+
+    # Next station without a saved volume uses the global volume.
+    cli._dispatch("p 2")
+    assert cli._player._player.volume == 70
+
+
+def test_volume_per_station_clear(cli):
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    save_favorites(
+        [{"name": "Quiet FM", "url": "http://q.example/s", "volume": 30}]
+    )
+    cli._favorites = load_favorites()
+    cli._stations = [{"name": "Quiet FM", "url": "http://q.example/s"}]
+    cli._dispatch("p 1")
+    c = _capture(cli)
+    cli._dispatch("v clear")
+    assert "Removed" in _plain(c.file.getvalue())
+    assert "volume" not in load_favorites()[0]
+    cli._player.set_volume(70)
+    cli._dispatch("p 1")
+    assert cli._player._player.volume == 70
+
+
+def test_volume_save_requires_favorite(cli):
+    cli._stations = [{"name": "NotFav", "url": "http://nf.example/s"}]
+    cli._dispatch("p 1")
+    c = _capture(cli)
+    cli._dispatch("v save")
+    assert "favorite" in _plain(c.file.getvalue()).lower()
+    c = _capture(cli)
+    cli._dispatch("v clear")
+    assert "favorite" in _plain(c.file.getvalue()).lower()
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

@@ -996,6 +996,8 @@ class RadioCLI:
         prev_station = self._last_station
         self._last_station = s
         self._click_reported_url = None  # a new play may register a click
+        station_volume = self._saved_volume_for(s)
+        self._player.set_station_volume(station_volume)
         if self._player.play(s["url"]):
             self._current = index
             self._last_url = s["url"]
@@ -1005,12 +1007,26 @@ class RadioCLI:
             self._show_now_playing(s)
             self._sep()
             return True
+        self._player.set_station_volume(None)
         self._last_station = prev_station
         self._console.print(
             f"[red]Could not play '{_esc(s.get('name') or s.get('url', ''))}'[/red] "
             "[dim]Try another station or run 'refresh'.[/dim]"
         )
         return False
+
+    def _saved_volume_for(self, s: dict | None) -> int | None:
+        """The per-station volume saved with a favorite (None when none)."""
+        if not s:
+            return None
+        url = s.get("url")
+        for fav in self._favorites:
+            if fav.get("url") == url:
+                vol = fav.get("volume")
+                if isinstance(vol, int) and not isinstance(vol, bool) and 0 <= vol <= 100:
+                    return vol
+                return None
+        return None
 
     def _show_now_playing(self, s: dict | None = None) -> None:
         if s is None:
@@ -1690,17 +1706,60 @@ class RadioCLI:
         self._list_stations()
 
     def _cmd_volume(self, args: list[str]) -> None:
+        if args and args[0].lower() in ("save", "clear"):
+            self._cmd_volume_per_station(args[0].lower())
+            return
         try:
             vol = int(args[0])
         except (ValueError, IndexError):
-            self._console.print("[red]Usage: v <0-100>[/red]")
+            self._console.print("[red]Usage: v <0-100> | v save | v clear[/red]")
             return
         if not 0 <= vol <= 100:
             self._console.print("[red]Volume must be between 0 and 100.[/red]")
             return
         self._player.set_volume(vol)
+        # A manual volume change overrides a per-station saved volume.
+        self._player.set_station_volume(None)
         self._save_session()
         self._console.print(Text.assemble(("VOL ", "dim"), volume_bar(vol)))
+
+    def _current_favorite(self) -> dict | None:
+        s = self._current_station()
+        if s is None:
+            return None
+        url = s.get("url")
+        for fav in self._favorites:
+            if fav.get("url") == url:
+                return fav
+        return None
+
+    def _cmd_volume_per_station(self, action: str) -> None:
+        fav = self._current_favorite()
+        if fav is None:
+            self._console.print(
+                "[yellow]This station is not a favorite[/yellow] "
+                "[dim]— save it first with f.[/dim]"
+            )
+            return
+        label = _esc(fav.get("name") or fav.get("url") or "station")
+        if action == "save":
+            vol = self._player.get_station_volume()
+            if vol is None:
+                vol = self._player.get_volume()
+            fav["volume"] = vol
+            save_favorites(self._favorites)
+            self._console.print(f"[green]Saved volume {vol} for {label}[/green]")
+        else:
+            if "volume" not in fav:
+                self._console.print(f"[yellow]No saved volume for {label}[/yellow]")
+                return
+            fav.pop("volume", None)
+            save_favorites(self._favorites)
+            if self._last_url == fav.get("url") or (
+                self._player.get_current_url() == fav.get("url")
+            ):
+                self._player.set_station_volume(None)
+            self._console.print(f"[green]Removed saved volume for {label}[/green]")
 
     def _cmd_buffer(self, args: list[str]) -> None:
         if not args:
@@ -2336,6 +2395,8 @@ class RadioCLI:
                 "Audio",
                 [
                     ("v <0-100>", "Set volume"),
+                    ("v save", "Save the volume with the current favorite"),
+                    ("v clear", "Remove the favorite's saved volume"),
                     ("m", "Toggle mute"),
                     ("buffer <1-30>", "Network buffer in seconds (applies on next play)"),
                     ("f", "Toggle favorite for current station"),

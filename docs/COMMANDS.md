@@ -70,6 +70,10 @@ Radio Browser is kept and marked `gone`.
 
 `v <0-100>` clamps the requested value to the player range and updates libVLC volume.
 
+`v save` stores the current volume with the current favorite; playing that
+station applies its saved volume without changing the global volume.
+`v clear` removes the favorite's saved volume.
+
 `m` toggles mute while retaining the configured volume for unmute.
 
 The sleep timer:

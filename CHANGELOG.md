@@ -11,6 +11,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Per-station volume: `v save` stores the volume with the current favorite and
+  playing that station applies it (the global volume is unchanged); `v clear`
+  removes it.
 - Favorites upkeep: `fav refresh` looks stations up by `stationuuid` (new
   `api.stations_by_uuid`), updates stream URLs and marks stations that are
   gone without deleting them; `fav move <from> <to>` reorders favorites and

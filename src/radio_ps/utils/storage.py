@@ -190,6 +190,12 @@ def _clean_station(d: object) -> dict | None:
                 out[key] = int(out[key])
             except (TypeError, ValueError, OverflowError):
                 out[key] = 0
+    if "volume" in out:
+        # Per-station volume (from `v save`): keep only a valid 0-100 int.
+        vol = out["volume"]
+        ok = isinstance(vol, int) and not isinstance(vol, bool) and 0 <= vol <= 100
+        if not ok:
+            out.pop("volume", None)
     return out
 
 
