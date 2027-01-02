@@ -136,6 +136,18 @@ def _install_fake_vlc():
 _install_fake_vlc()
 
 
+@pytest.fixture(autouse=True)
+def _stub_api_discovery(monkeypatch):
+    """Pre-seed the mirror cache so tests never perform real discovery.
+
+    Tests that exercise discovery call ``get_api_hosts(force=True)`` with a
+    stubbed ``_get_session``.
+    """
+    from radio_ps.core import api
+
+    monkeypatch.setattr(api, "_api_hosts_cache", list(api.FALLBACK_HOSTS))
+
+
 @pytest.fixture()
 def data_dir(tmp_path, monkeypatch):
     d = tmp_path / "appdata"

@@ -24,6 +24,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- Radio Browser mirrors are now discovered from the cluster's server list
+  instead of a hardcoded trio (two of which no longer resolved), with the
+  remaining mirrors used as a fallback when discovery fails.
 - Terminal output strips C0/C1 control characters from station metadata, ICY
   titles, station info, and log output, preventing terminal escape injection.
 - `record()` rejects output paths containing VLC `sout` delimiters or control

@@ -576,6 +576,49 @@ def test_map_station_rejects_unsafe_records():
     assert malformed["bitrate"] == 0 and malformed["votes"] == 0
 
 
+def test_discovery_keeps_only_radio_browser_hosts(monkeypatch):
+    from radio_ps.core import api
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [
+                {"name": "fi1.api.radio-browser.info"},
+                {"name": "at1"},
+                {"name": "evil.example"},
+                {"name": "https://de1.api.radio-browser.info"},
+                {"name": "sub.at1.api.radio-browser.info"},
+            ]
+
+    class Sess:
+        def get(self, *a, **k):
+            return Resp()
+
+    monkeypatch.setattr(api, "_get_session", lambda: Sess())
+    hosts = api.get_api_hosts(force=True)
+    assert set(hosts) == {
+        "https://fi1.api.radio-browser.info",
+        "https://at1.api.radio-browser.info",
+        "https://de1.api.radio-browser.info",
+        "https://sub.at1.api.radio-browser.info",
+    }
+    assert len(hosts) == 4
+
+
+def test_discovery_failure_uses_fallback(monkeypatch):
+    from radio_ps.core import api
+
+    class BoomSession:
+        def get(self, *a, **k):
+            raise RuntimeError("offline")
+
+    monkeypatch.setattr(api, "_get_session", lambda: BoomSession())
+    result = api.get_api_hosts(force=True)
+    assert set(result) == set(api.FALLBACK_HOSTS)
+
+
 def test_fetch_stations_skips_non_dict_records(monkeypatch):
     from radio_ps.core import api
 
@@ -612,7 +655,7 @@ def test_get_skips_non_list_json_and_tries_next_mirror(monkeypatch):
 
     sess = Sess()
     monkeypatch.setattr(api, "_get_session", lambda: sess)
-    monkeypatch.setattr(api, "API_HOSTS", ["https://a.example", "https://b.example"])
+    monkeypatch.setattr(api, "get_api_hosts", lambda force=False: ["https://a.example", "https://b.example"])
     assert api._get("/json/stations/search", {}) == [{"name": "ok"}]
     assert len(sess.calls) == 2
 

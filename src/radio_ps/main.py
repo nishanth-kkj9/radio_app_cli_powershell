@@ -56,12 +56,12 @@ def _probe_api() -> tuple[str | None, str]:
     try:
         import requests
 
-        from radio_ps.core.api import API_HOSTS
+        from radio_ps.core.api import get_api_hosts
         from radio_ps.core.config import API_TIMEOUT
     except Exception as e:
         return None, str(e)
     last_err = ""
-    for host in API_HOSTS:
+    for host in get_api_hosts():
         try:
             r = requests.get(f"{host}/json/stats", timeout=(4, API_TIMEOUT))
             r.raise_for_status()

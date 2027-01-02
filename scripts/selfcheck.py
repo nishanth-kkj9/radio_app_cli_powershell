@@ -149,7 +149,7 @@ check(
 check("equalizer", "summary flat text", lambda: Equalizer().get_summary() == "(flat)")
 
 # ══ 3. API SANITIZERS ═════════════════════════════════════════════════════
-from radio_ps.core.api import is_safe_url, _clean_favicon, API_HOSTS
+from radio_ps.core.api import is_safe_url, _clean_favicon, FALLBACK_HOSTS
 
 check(
     "api",
@@ -176,7 +176,7 @@ check(
     "favicon junk rejected",
     lambda: all(_clean_favicon(j) == "" for j in ("", "null", "none", "0", "not a url")),
 )
-check("api", "three mirrors configured", lambda: len(API_HOSTS) == 3)
+check("api", "fallback mirrors configured", lambda: len(FALLBACK_HOSTS) >= 3)
 
 # ══ 4. STORAGE ════════════════════════════════════════════════════════════
 from radio_ps.utils.storage import (

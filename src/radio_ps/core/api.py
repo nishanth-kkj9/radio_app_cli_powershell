@@ -4,6 +4,10 @@ core/api.py — Radio Browser API client (multi-mirror, retry, Windows-compatibl
 
 from __future__ import annotations
 
+import random
+import re
+import threading
+
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -12,18 +16,27 @@ from urllib.parse import urlparse
 from radio_ps.core.config import API_TIMEOUT, ALLOWED_STREAM_SCHEMES
 from radio_ps.utils.logger import log
 
-# Public Radio Browser mirrors — tried in order
-API_HOSTS = [
+# Last-resort Radio Browser mirrors, used when discovery fails.
+FALLBACK_HOSTS = [
     "https://de1.api.radio-browser.info",
-    "https://fr1.api.radio-browser.info",
-    "https://nl1.api.radio-browser.info",
+    "https://fi1.api.radio-browser.info",
+    "https://at1.api.radio-browser.info",
 ]
+
+# Discovery endpoint: returns the cluster's member servers.
+_DISCOVERY_URL = "https://all.api.radio-browser.info/json/servers"
+_DOMAIN_SUFFIX = ".api.radio-browser.info"
+_BARE_LABEL = re.compile(r"^[a-z0-9-]+$")
 
 USER_AGENT = "PowerShellRadioPro/2.0 (Windows; python-vlc)"
 
 _BAD_FAVICON = {"", "null", "none", "undefined", "false", "0"}
 
 _session: requests.Session | None = None
+
+# Discovered mirrors are cached per process (thread-safe).
+_api_hosts_cache: list[str] | None = None
+_api_hosts_lock = threading.Lock()
 
 
 def _map_station(s: dict) -> dict | None:
@@ -75,6 +88,64 @@ def _get_session() -> requests.Session:
     return _session
 
 
+def _normalize_host(name: object) -> str | None:
+    """Turn a discovery record's name into an HTTPS mirror host, or None."""
+    if not isinstance(name, str):
+        return None
+    label = name.strip().lower().strip(".")
+    for scheme in ("https://", "http://"):
+        if label.startswith(scheme):
+            label = label[len(scheme) :].strip("/")
+    if not label:
+        return None
+    if _BARE_LABEL.match(label):
+        label = f"{label}{_DOMAIN_SUFFIX}"
+    elif not label.endswith(_DOMAIN_SUFFIX):
+        return None
+    if not label[: -len(_DOMAIN_SUFFIX)]:
+        return None  # bare suffix, no server label
+    return f"https://{label}"
+
+
+def get_api_hosts(force: bool = False) -> list[str]:
+    """Return the Radio Browser mirror list, discovered once and cached.
+
+    The mirrors are shuffled so load is spread across the cluster and a dead
+    mirror is not always tried first. Any failure falls back to
+    ``FALLBACK_HOSTS`` (also shuffled).
+    """
+    global _api_hosts_cache
+    with _api_hosts_lock:
+        if _api_hosts_cache is not None and not force:
+            return list(_api_hosts_cache)
+
+    hosts: list[str] = []
+    try:
+        r = _get_session().get(_DISCOVERY_URL, timeout=(4, 4), verify=True)
+        r.raise_for_status()
+        data = r.json()
+        if isinstance(data, list):
+            seen: set[str] = set()
+            for record in data:
+                if not isinstance(record, dict):
+                    continue
+                host = _normalize_host(record.get("name"))
+                if host and host not in seen:
+                    seen.add(host)
+                    hosts.append(host)
+    except Exception as e:
+        log(f"API mirror discovery failed: {e}", "debug")
+        hosts = []
+
+    if not hosts:
+        hosts = list(FALLBACK_HOSTS)
+    random.shuffle(hosts)
+
+    with _api_hosts_lock:
+        _api_hosts_cache = list(hosts)
+    return hosts
+
+
 def is_safe_url(url: str) -> bool:
     """Return True only if URL uses an allowed streaming scheme with a real host."""
     try:
@@ -109,7 +180,7 @@ def _clean_favicon(raw: str) -> str:
 def _get(path: str, params: dict, timeout: int = API_TIMEOUT) -> list:
     """Try each API mirror; return parsed JSON list or [] on failure."""
     last_err = None
-    for host in API_HOSTS:
+    for host in get_api_hosts():
         try:
             r = _get_session().get(
                 f"{host}{path}",
