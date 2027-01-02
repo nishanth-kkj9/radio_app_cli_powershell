@@ -447,6 +447,7 @@ class RadioCLI:
         self._click_reported_url: str | None = None
         self._recording = False
         self._recording_path = None
+        self._recording_timer: threading.Thread | None = None
         self._sleep_thread: threading.Thread | None = None
         self._sleep_cancel = threading.Event()
         self._sleep_target: float | None = None  # time.monotonic() deadline
@@ -1351,6 +1352,53 @@ class RadioCLI:
         prefix = "".join(f"{badge} " for badge in badges)
         return f"{prefix}[dim cyan]{_esc(self._category)}[/dim cyan] [bold cyan]❯[/bold cyan] "
 
+    def _play_once_wait(self, seconds: int | None) -> bool:
+        """Wait for one-shot playback (seam for tests). None = until Ctrl+C."""
+        if seconds is None:
+            while True:
+                time.sleep(3600)
+        end = time.monotonic() + seconds
+        while True:
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                return True
+            time.sleep(min(1.0, remaining))
+
+    def run_play_once(self, search: str, duration: int | None = None) -> None:
+        """`radio --play "<search>" [--duration <minutes>]`: play, then exit."""
+        self._init_player()
+        self._load_data()
+        self._show_data_warnings()
+        try:
+            with self._console.status(
+                f"[cyan]Searching for '{_esc(search)}'…[/cyan]", spinner="dots"
+            ):
+                results = self._filter_blocked(search_stations(name=search, limit=10))
+        except Exception as e:
+            self._console.print(f"[red]Search failed: {_esc(e)}[/red]")
+            self._player.shutdown()
+            return
+        if not results:
+            self._console.print(f"[yellow]No results for '{_esc(search)}'[/yellow]")
+            self._player.shutdown()
+            return
+        self._stations = results
+        self._category = "play"
+        self._page = 0
+        if not self._play_station(0):
+            self._player.shutdown()
+            return
+        try:
+            self._play_once_wait(None if duration is None else duration * 60)
+        except KeyboardInterrupt:
+            self._console.print("[yellow]Stopped[/yellow]")
+        finally:
+            self._recording_timer = None
+            if self._recording:
+                self._end_recording()
+            self._player.stop()
+            self._player.shutdown()
+
     def _cmd_loop(self) -> None:
         if self._reader is None:
             from radio_ps.ui.prompt import make_reader
@@ -1880,6 +1928,20 @@ class RadioCLI:
                 "[yellow]Already recording[/yellow] [dim]— stop first with 'stoprec'.[/dim]"
             )
             return
+        # `record [name] for <minutes>`: stop the recording automatically.
+        minutes: int | None = None
+        if len(args) >= 2 and args[-2].lower() == "for":
+            try:
+                minutes = int(args[-1])
+            except ValueError:
+                minutes = 0
+            if minutes < 1:
+                self._console.print(
+                    "[red]Usage: record [name] for <minutes>[/red] "
+                    "[dim]minutes must be 1 or more.[/dim]"
+                )
+                return
+            args = args[:-2]
         url = self._player.get_current_url()
         if not url:
             self._console.print(
@@ -1922,13 +1984,53 @@ class RadioCLI:
             self._recording = True
             self._recording_path = path
             self._console.print(f"[green]Recording → {_esc(path)}[/green]")
+            if minutes:
+                self._console.print(
+                    f"[dim]Recording will stop automatically after {minutes} min[/dim]"
+                )
+                timer = threading.Thread(
+                    target=self._recording_timer_task,
+                    args=(minutes * 60,),
+                    daemon=True,
+                    name="record-timer",
+                )
+                self._recording_timer = timer
+                timer.start()
         else:
             self._console.print(
                 "[red]Recording failed[/red] [dim]— check that the station is playing, "
                 "then try 'record' again.[/dim]"
             )
 
+    def _wait_rec(self, seconds: float) -> bool:
+        """Sleep for the timed-recording delay (seam for tests)."""
+        time.sleep(seconds)
+        return True
+
+    def _recording_timer_task(self, seconds: int) -> None:
+        """Auto-stop a timed recording; playback keeps running."""
+        if not self._wait_rec(seconds):
+            return
+        if not self._recording:
+            return
+        path = self._end_recording()
+        self._recording_timer = None
+        if path:
+            try:
+                size = os.path.getsize(path) if os.path.exists(path) else 0
+            except OSError:
+                size = 0
+            self._console.print(
+                f"[green]Recording finished: {_esc(path)} ({size // 1024} KB)[/green]"
+            )
+        else:
+            self._console.print(
+                "[yellow]Recording finished — no audio was captured[/yellow]"
+            )
+
     def _cmd_stop_rec(self) -> None:
+        if self._recording_timer is not None:
+            self._recording_timer = None
         if not self._recording:
             self._console.print(
                 "[yellow]Not recording[/yellow] [dim]— start one with 'record'.[/dim]"
@@ -2130,6 +2232,10 @@ class RadioCLI:
                 "Recording",
                 [
                     ("record [name]", "Record current stream to MP3"),
+                    (
+                        "record [name] for <min>",
+                        "Timed recording; stops itself, playback continues",
+                    ),
                     ("stoprec", "Stop recording, show saved file"),
                 ],
             ),

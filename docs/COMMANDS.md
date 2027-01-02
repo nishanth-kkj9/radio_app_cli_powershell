@@ -71,6 +71,9 @@ sleep         # show the time left
 
 The timer keeps running while you switch stations (`n` / `b`).
 
+`record [name] for <minutes>` records for a fixed time and stops itself;
+playback keeps running.
+
 `buffer <1-30>` sets the network buffer in seconds (default 3) for streams that
 stutter; it is stored in the session and applies from the next play.
 
@@ -162,8 +165,13 @@ python -m radio_ps --category jazz
 python -m radio_ps -c hindi
 python -m radio_ps --check
 python -m radio_ps --no-resume
+python -m radio_ps --play "jazz" --duration 30   # play first match 30 min, then exit
 python -m radio_ps --version
 ```
+
+`--play "<search>"` plays the first station matching the search and exits
+(after `--duration <minutes>`, or on Ctrl+C). `--duration` without `--play` is
+an argument error.
 
 On startup the last played station is resumed and announced
 (`Resumed: <name>`). Pass `--no-resume` to *start without* resuming it.

@@ -2074,6 +2074,121 @@ def test_lucky_gives_up_after_three_failures(cli, monkeypatch):
     assert "Could not" in _plain(c.file.getvalue()) or "failed" in _plain(c.file.getvalue()).lower()
 
 
+def test_record_for_minutes_stops_recording_after_wait(cli, monkeypatch):
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    stopped = []
+
+    def fake_stop():
+        stopped.append(cli._recording_path)
+        return cli._recording_path
+
+    import threading
+
+    cli._player.stop_recording = fake_stop
+    release = threading.Event()
+    entered = threading.Event()
+
+    def fake_wait(_seconds):
+        entered.set()
+        release.wait(2)
+        return True
+
+    cli._wait_rec = fake_wait
+    c = _capture(cli)
+    cli._dispatch("record show for 1")
+    assert entered.wait(2)
+    assert cli._recording is True
+    timer = cli._recording_timer
+    assert timer is not None
+    release.set()
+    timer.join(2)
+    assert not timer.is_alive()
+    assert stopped, "stop_recording was not called"
+    assert cli._recording is False
+    assert cli._recording_path is None
+    # Playback keeps running after the timed recording ends.
+    assert cli._player.get_current_url() == "http://a.example/stream"
+    assert "Recording" in _plain(c.file.getvalue())
+
+
+def test_record_name_without_for_still_works(cli):
+    captured = {}
+
+    def fake_record(url, path):
+        captured["path"] = path
+        return True
+
+    cli._player.record = fake_record
+    cli._player._current_url = "http://example.com/s"
+    cli._cmd_record(["myshow"])
+    assert captured["path"].endswith("myshow.mp3")
+    assert cli._recording_timer is None
+
+
+def test_record_for_requires_positive_minutes(cli):
+    cli._player._current_url = "http://example.com/s"
+    cli._player.record = lambda u, p: True
+    c = _capture(cli)
+    cli._cmd_record(["show", "for", "0"])
+    assert "Usage: record" in _plain(c.file.getvalue())
+    assert cli._recording is False
+
+
+def test_play_once_flag_duration_without_play_is_an_error(monkeypatch, capsys):
+    import sys
+
+    from radio_ps.main import main
+
+    monkeypatch.setattr(sys, "argv", ["radio", "--duration", "5"])
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    assert "--duration" in capsys.readouterr().err
+
+
+def test_play_once_runs_and_exits(cli, monkeypatch):
+    """`radio --play "<search>" --duration N` plays the first match then exits."""
+    import radio_ps.ui.cli_ui as ui_mod
+
+    monkeypatch.setattr(
+        ui_mod,
+        "search_stations",
+        lambda **kw: [{"name": "Hit", "url": "http://hit.example/stream"}],
+    )
+    waits = []
+    seen = {}
+
+    def fake_wait(seconds):
+        waits.append(seconds)
+        seen["url"] = cli._player.get_current_url()
+        seen["playing"] = cli._player.is_playing()
+        return True
+
+    monkeypatch.setattr(cli, "_play_once_wait", fake_wait)
+    _capture(cli)
+    cli.run_play_once("hit", duration=5)
+    assert waits == [300]
+    assert seen == {"url": "http://hit.example/stream", "playing": True}
+    assert cli._player.get_current_url() is None  # stopped on exit
+
+
+def test_play_once_without_duration_waits_until_interrupted(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    monkeypatch.setattr(
+        ui_mod, "search_stations", lambda **kw: [{"name": "Hit", "url": "http://hit.example/s"}]
+    )
+
+    def interrupt(seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_play_once_wait", interrupt)
+    _capture(cli)
+    cli.run_play_once("hit", duration=None)  # KeyboardInterrupt ends it cleanly
+    assert cli._player.get_current_url() is None
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

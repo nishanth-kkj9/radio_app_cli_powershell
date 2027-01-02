@@ -90,6 +90,7 @@ python -m radio_ps -c jazz        # specific category
 python -m radio_ps --check        # diagnose VLC, storage, and data files
 python -m radio_ps --check --online  # also test Radio Browser API reachability
 python -m radio_ps --no-resume    # do not resume the last station
+python -m radio_ps --play "jazz" --duration 30   # one-shot play, then exit
 radio
 radio --version
 radio --check
@@ -187,18 +188,19 @@ app does not probe stream URLs itself.
 
 ### Recording and system
 
-| Command          | Action                                  |
-| ---------------- | --------------------------------------- |
-| `record [name]`  | Record the current stream to MP3        |
-| `stoprec`        | Stop recording and show the saved path  |
-| `vlcinfo`        | Show the loaded libVLC version          |
-| `datadir`        | Show the application data directory     |
-| `log [N]`        | Print recent log lines                  |
-| `preload_status` | Show background category preload status |
-| `refresh`        | Refresh station caches                  |
-| `clean` / `cls`  | Clear and redraw the terminal           |
-| `h`              | Show full in-app help                   |
-| `q`              | Quit and save session state             |
+| Command                   | Action                                            |
+| ------------------------- | ------------------------------------------------- |
+| `record [name]`           | Record the current stream to MP3                  |
+| `record [name] for <min>` | Timed recording; stops itself, playback continues |
+| `stoprec`                 | Stop recording and show the saved path            |
+| `vlcinfo`                 | Show the loaded libVLC version                    |
+| `datadir`                 | Show the application data directory               |
+| `log [N]`                 | Print recent log lines                            |
+| `preload_status`          | Show background category preload status           |
+| `refresh`                 | Refresh station caches                            |
+| `clean` / `cls`           | Clear and redraw the terminal                     |
+| `h`                       | Show full in-app help                             |
+| `q`                       | Quit and save session state                       |
 
 For the authoritative command behavior, see [`docs/COMMANDS.md`](docs/COMMANDS.md).
 

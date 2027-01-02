@@ -11,6 +11,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Timed recordings: `record [name] for <minutes>` stops the recording
+automatically while playback continues. `radio --play "<search>"
+[--duration <minutes>]` plays the first match and exits after the duration (or
+on Ctrl+C); `--duration` without `--play` is an argument error.
 - Block list: `block [n]` hides a station from categories, search and `lucky`
   (`blocked.json`, keyed by stationuuid or URL); `blocked` lists them and
   `unblock <n>` restores one. `lucky [tag]` plays a random station

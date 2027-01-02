@@ -211,6 +211,7 @@ Examples:
   python -m radio_ps -c jazz
   python -m radio_ps --check
   python -m radio_ps --check --online
+  python -m radio_ps --play "jazz" --duration 30
         """,
     )
     parser.add_argument(
@@ -236,6 +237,19 @@ Examples:
         help="Do not resume the last played station on startup",
     )
     parser.add_argument(
+        "--play",
+        default=None,
+        metavar="SEARCH",
+        help='Play the first station matching SEARCH, then exit (use with --duration)',
+    )
+    parser.add_argument(
+        "--duration",
+        type=int,
+        default=None,
+        metavar="MIN",
+        help="With --play: minutes to play before exiting (default: until Ctrl+C)",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"PowerShell Radio Pro {__version__}",
@@ -244,6 +258,10 @@ Examples:
 
     if args.online and not args.check:
         parser.error("--online requires --check")
+    if args.duration is not None and args.play is None:
+        parser.error("--duration requires --play")
+    if args.duration is not None and args.duration < 1:
+        parser.error("--duration must be at least 1 minute")
 
     # Dependency check mode
     if args.check:
@@ -258,6 +276,9 @@ Examples:
         print(f"\nStartup error: {e}")
         print("Run:  python -m radio_ps --check  to diagnose\n")
         sys.exit(1)
+    if args.play is not None:
+        app.run_play_once(args.play, duration=args.duration)
+        return
     app.run(start_category=args.category, resume=not args.no_resume)
 
 
