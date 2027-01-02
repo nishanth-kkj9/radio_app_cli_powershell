@@ -1141,6 +1141,29 @@ def test_playing_event_for_older_url_is_ignored(cli):
     assert cli._recent[0]["url"] == "http://b.example/stream"
 
 
+def test_elapsed_counts_only_listening_time(cli, monkeypatch):
+    """B9: time spent paused must not count toward the elapsed timer."""
+    import radio_ps.ui.cli_ui as ui_mod
+
+    now = [0.0]
+    monkeypatch.setattr(ui_mod.time, "time", lambda: now[0])
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+
+    now[0] = 0.0
+    cli._play_station(0)
+    assert cli._elapsed() == 0
+
+    now[0] = 10.0
+    cli._dispatch("pause")
+    assert cli._player.is_paused()
+
+    now[0] = 310.0
+    cli._dispatch("pause")  # resume
+
+    now[0] = 315.0
+    assert cli._elapsed() == 15
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

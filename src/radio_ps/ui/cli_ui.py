@@ -244,6 +244,7 @@ class RadioCLI:
         self._sleep_thread: threading.Thread | None = None
         self._sleep_cancel = threading.Event()
         self._start_time: float | None = None
+        self._paused_at: float | None = None
 
     def run(self, start_category: str | None = None, resume: bool = True) -> None:
         self._init_player()
@@ -302,6 +303,7 @@ class RadioCLI:
         self._last_station = last
         if self._player.play(url):
             self._start_time = time.time()
+            self._paused_at = None
             name = _clean_name(last.get("name") or url)
             self._console.print(
                 f"[green]Resumed: {_esc(name)}[/green]  [dim](type 'stop' to stop)[/dim]"
@@ -593,6 +595,7 @@ class RadioCLI:
             self._current = index
             self._last_url = s["url"]
             self._start_time = time.time()
+            self._paused_at = None
             self._sep()
             self._show_now_playing(s)
             self._sep()
@@ -627,8 +630,8 @@ class RadioCLI:
             content.append(f"\n♪ {title}", style="green")
         label, style = _STATE_UI.get(state, ("• " + state, "cyan"))
         line = f"{label}"
-        if state == "playing" and self._start_time:
-            line += f"  ·  {_fmt_elapsed(int(time.time() - self._start_time))}"
+        if state == "playing" and self._start_time is not None:
+            line += f"  ·  {_fmt_elapsed(self._elapsed())}"
         content.append("\n" + line, style=style)
         if self._recording and self._recording_path:
             content.append(
@@ -688,6 +691,13 @@ class RadioCLI:
             width=panel_width,
         )
         self._console.print(p)
+
+    def _elapsed(self) -> int:
+        """Seconds listened on the current station, excluding time paused."""
+        if self._start_time is None:
+            return 0
+        end = self._paused_at if self._paused_at is not None else time.time()
+        return max(0, int(end - self._start_time))
 
     def _add_recent(self, s: dict) -> None:
         self._recent = [x for x in self._recent if x.get("url") != s.get("url")]
@@ -810,6 +820,7 @@ class RadioCLI:
         elif cmd in ("stop", "stopplay"):
             self._player.stop()
             self._start_time = None
+            self._paused_at = None
             if self._recording:
                 # The stream is gone; close the recorder so the MP3 is flushed.
                 saved = self._end_recording()
@@ -990,8 +1001,12 @@ class RadioCLI:
                 "[dim]— wait for playback to start.[/dim]"
             )
         elif result:
+            self._paused_at = time.time()
             self._console.print("[yellow]⏸ Paused — 'pause' to resume[/yellow]")
         else:
+            if self._paused_at is not None and self._start_time is not None:
+                self._start_time += time.time() - self._paused_at
+            self._paused_at = None
             self._console.print("[green]▶ Resumed[/green]")
 
     def _cmd_fav(self, args: list[str]) -> None:
@@ -1266,6 +1281,7 @@ class RadioCLI:
                 return
             self._player.stop()
             self._start_time = None
+            self._paused_at = None
             if self._recording:
                 self._end_recording()
                 self._console.print("[cyan]Sleep timer: playback stopped (recording ended)[/cyan]")
