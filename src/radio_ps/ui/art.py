@@ -368,8 +368,33 @@ def _render_half(canvas) -> Text:
     return art
 
 
+def _no_color() -> bool:
+    """True when NO_COLOR is set (https://no-color.org/)."""
+    return bool(os.environ.get("NO_COLOR", "").strip())
+
+
+def _plain_monogram(name: str) -> Text:
+    """Text-only badge for NO_COLOR: initials inside a simple ASCII box.
+
+    The pixel-art renderers draw themselves with colour alone (background
+    colours per cell), so without colour they would become a flat block.
+    """
+    words = [w for w in (name or "").split() if w]
+    initials = "".join(w[0] for w in words[:2]).upper() or "?"
+    if len(initials) > 5:
+        initials = initials[:5]
+    inner = max(7, len(initials) + 4)
+    t = Text()
+    t.append("+" + "-" * inner + "+\n")
+    t.append("| " + initials.center(inner - 2) + " |\n")
+    t.append("+" + "-" * inner + "+")
+    return t
+
+
 def render_logo(logo_url: str, name: str):
     """Return a Rich Text renderable: pixel art if possible, else monogram."""
+    if _no_color():
+        return _plain_monogram(name)
     data = fetch_logo(logo_url) if logo_url else None
     if not data:
         return _monogram(name)
@@ -391,6 +416,8 @@ def render_logo(logo_url: str, name: str):
 
 def render_sixel(logo_url: str) -> str | None:
     """Return a sixel escape sequence for the logo, or None on any failure."""
+    if _no_color():
+        return None  # sixel is colour-only bitmap output
     data = fetch_logo(logo_url) if logo_url else None
     if not data:
         return None

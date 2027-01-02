@@ -34,6 +34,13 @@ Selects artwork rendering mode.
 | `half` | Half-block compatibility renderer |
 | anything else | Falls back to compatibility behavior |
 
+### `NO_COLOR`
+
+When set (any non-empty value, per https://no-color.org/), Rich drops all
+colour and the Now Playing panel shows a plain text monogram instead of the
+colour-only pixel art; sixel output is skipped. Output written to a pipe or
+file (stdout is not a terminal) is always plain text with no ANSI escapes.
+
 ### `RADIO_PS_NO_CLICKS`
 
 Set to `1` to stop the app from reporting play clicks to Radio Browser

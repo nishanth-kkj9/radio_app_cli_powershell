@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import time
 from typing import Callable
 import threading
@@ -257,9 +258,23 @@ def _match_preset(token: str, presets: dict) -> str | None:
 # ── RadioCLI ───────────────────────────────────────────────────────────────────
 
 
+def _stdout_is_tty() -> bool:
+    try:
+        return bool(sys.stdout.isatty())
+    except Exception:
+        return False
+
+
 class RadioCLI:
-    def __init__(self):
-        self._console = Console(force_terminal=True, color_system="truecolor")
+    def __init__(self, force_terminal: bool | None = None):
+        # Only force terminal mode on a real terminal: when output is piped
+        # (tests, `radio | file`, scripts) Rich must not write ANSI escapes.
+        if force_terminal is None:
+            force_terminal = _stdout_is_tty()
+        self._console = Console(
+            force_terminal=force_terminal,
+            color_system="truecolor" if force_terminal else None,
+        )
         self._player = None
         self._stations: list[dict] = []
         self._current: int | None = 0

@@ -282,3 +282,143 @@ def test_clear_screen_noop_without_terminal(monkeypatch):
     calls = _patch_system(monkeypatch)
     cli._clear_screen()
     assert calls == []
+
+
+# ── Pipes and NO_COLOR (B14 / Task 25) ─────────────────────────────────────
+
+
+def test_console_not_forced_when_stdout_is_a_pipe(monkeypatch):
+    import io as _io
+
+    from radio_ps.ui import cli_ui
+
+    monkeypatch.setattr(cli_ui.sys, "stdout", _io.StringIO())
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    cli = cli_ui.RadioCLI()
+    assert cli._console.is_terminal is False
+
+
+def test_console_forced_on_terminal(monkeypatch):
+    from radio_ps.ui import cli_ui
+
+    class TTY(_tty_stringio):
+        pass
+
+    monkeypatch.setattr(cli_ui.sys, "stdout", TTY())
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    cli = cli_ui.RadioCLI()
+    assert cli._console.is_terminal is True
+
+
+class _tty_stringio:
+    def __init__(self):
+        import io as _io
+
+        self._buf = _io.StringIO()
+        self.encoding = "utf-8"
+
+    def isatty(self):
+        return True
+
+    def write(self, s):
+        return self._buf.write(s)
+
+    def flush(self):
+        pass
+
+    def fileno(self):
+        raise OSError("no fileno")
+
+
+def test_piped_output_has_no_ansi_escapes(monkeypatch):
+    import io as _io
+
+    from radio_ps.ui import cli_ui
+
+    buf = _io.StringIO()
+    monkeypatch.setattr(cli_ui.sys, "stdout", buf)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app = cli_ui.RadioCLI()
+    app._stations = [{"name": "Station", "url": "http://x/1", "bitrate": 128}]
+    app._list_stations()
+    assert "Station" in buf.getvalue()
+    assert "\x1b" not in buf.getvalue()
+
+
+def test_no_color_uses_monogram_instead_of_block_art(monkeypatch):
+    import io as _io
+
+    from PIL import Image
+
+    from radio_ps.ui import art
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    buf = _io.BytesIO()
+    Image.new("RGB", (20, 20), (200, 10, 10)).save(buf, "PNG")
+    monkeypatch.setattr(art, "fetch_logo", lambda u: buf.getvalue())
+    art_text = art.render_logo("u", "Alpha Beta")
+    assert "\u2588" not in art_text.plain  # no sextant/full blocks
+    assert "A" in art_text.plain and "B" in art_text.plain  # text monogram
+
+
+def test_no_color_skips_sixel(monkeypatch):
+    import io as _io
+
+    from PIL import Image
+
+    from radio_ps.ui import art
+
+    buf = _io.BytesIO()
+    Image.new("RGB", (20, 20), (10, 10, 200)).save(buf, "PNG")
+    monkeypatch.setattr(art, "fetch_logo", lambda u: buf.getvalue())
+    monkeypatch.setenv("RADIO_PS_ART", "sixel")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    assert art.render_sixel("u") is not None
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert art.render_sixel("u") is None
+
+
+def test_no_color_now_playing_has_no_block_chars(monkeypatch):
+    import io as _io
+
+    from rich.console import Console
+
+    from radio_ps.ui import cli_ui
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setattr(cli_ui, "render_logo", lambda *a, **k: None)
+    app = cli_ui.RadioCLI.__new__(cli_ui.RadioCLI)
+    app._console = Console(file=_io.StringIO(), force_terminal=True, width=100)
+    app._player = _NoMetaPlayer()
+    app._stations = [{"name": "Alpha", "url": "http://a/1"}]
+    app._current = 0
+    app._last_url = "http://a/1"
+    app._last_station = app._stations[0]
+    app._confirmed_station = None
+    app._recording = False
+    app._recording_path = None
+    app._start_time = None
+    app._paused_at = None
+    app._show_now_playing(app._stations[0])
+    out = app._console.file.getvalue()
+    assert "\u2580" not in out and "\U0001fb00" not in out
+    assert "Alpha" in out
+
+
+class _NoMetaPlayer:
+    def __init__(self):
+        from radio_ps.core.equalizer import Equalizer
+
+        self.equalizer = Equalizer()
+
+    def get_current_url(self):
+        return "http://a/1"
+
+    def get_current_metadata(self):
+        return {"title": "", "artist": ""}
+
+    def get_state_label(self):
+        return "playing"
+
+    def get_volume(self):
+        return 50

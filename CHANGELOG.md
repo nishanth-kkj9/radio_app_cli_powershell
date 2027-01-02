@@ -66,6 +66,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- Output written to a pipe or file (stdout is not a terminal) no longer
+  contains ANSI colour/control codes: terminal mode is forced only on a real
+  tty. With `NO_COLOR` set, the Now Playing panel shows a plain text monogram
+  instead of colour-only block art, and sixel output is skipped.
 - EQ preset (including custom bands) and mute are now saved in `session.json`
   when changed and restored on the next start (before, both were lost on
   restart). Invalid/unknown saved values are ignored.
