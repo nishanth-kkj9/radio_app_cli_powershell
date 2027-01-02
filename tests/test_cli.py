@@ -1659,6 +1659,97 @@ def test_search_with_filters_uses_search_stations(cli, monkeypatch):
     assert "Hit" in _plain(c.file.getvalue())
 
 
+def test_record_track_dedupes_consecutive_titles(cli):
+    from radio_ps.utils.storage import load_history
+
+    cli._record_track("Jazz FM", "")
+    cli._record_track("Jazz FM", "Song A")  # first record persists
+    cli._record_track("Jazz FM", "Song A")
+    cli._record_track("Jazz FM", "Song B")
+    titles = [h["title"] for h in load_history()]
+    assert titles == ["Song A", "Song B"]
+    assert all(h["station"] == "Jazz FM" and h["time"] for h in load_history())
+
+
+def test_history_command_shows_recent_entries(cli):
+    cli._record_track("Jazz FM", "Song A")
+    cli._record_track("Jazz FM", "Song B")
+    c = _capture(cli)
+    cli._dispatch("history")
+    out = _plain(c.file.getvalue())
+    assert "Song A" in out and "Song B" in out
+    c = _capture(cli)
+    cli._dispatch("history 1")
+    out = _plain(c.file.getvalue())
+    assert "Song B" in out and "Song A" not in out
+    cli._history = []
+    c = _capture(cli)
+    cli._dispatch("history")
+    assert "No track history" in _plain(c.file.getvalue())
+
+
+def test_like_saves_current_track(cli, monkeypatch):
+    import vlc
+
+    from radio_ps.utils.storage import load_history
+
+    cli._stations = [{"name": "Jazz FM", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._player._media._meta[vlc.Meta.NowPlaying] = "Like Me Song"
+    c = _capture(cli)
+    cli._dispatch("like")
+    assert "Saved" in _plain(c.file.getvalue())
+    assert load_history()[-1]["title"] == "Like Me Song"
+    assert load_history()[-1]["station"] == "Jazz FM"
+
+
+def test_copy_title_to_clipboard(cli, monkeypatch):
+    import vlc
+
+    import radio_ps.ui.cli_ui as ui_mod
+
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+
+        class R:
+            returncode = 0
+
+        return R()
+
+    monkeypatch.setattr(ui_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(ui_mod.sys, "platform", "win32")
+
+    cli._stations = [{"name": "Jazz FM", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._player._media._meta[vlc.Meta.NowPlaying] = " ಹಾಡು ? "
+    c = _capture(cli)
+    cli._dispatch("copy")
+    assert calls, "clip.exe was not invoked"
+    cmd, kwargs = calls[0]
+    assert cmd[0].lower().endswith("clip.exe")
+    payload = kwargs["input"]
+    assert isinstance(payload, bytes)
+    assert payload.decode("utf-16") == "ಹಾಡು ?"  # Indic text survives
+    assert "Copied" in _plain(c.file.getvalue())
+
+
+def test_copy_without_title_is_reported(cli):
+    cli._stations = [{"name": "Jazz FM", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    c = _capture(cli)
+    cli._dispatch("copy")
+    assert "No track title" in _plain(c.file.getvalue())
+
+
+def test_copy_off_windows_is_a_noop(monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    monkeypatch.setattr(ui_mod.sys, "platform", "linux")
+    assert ui_mod._copy_to_clipboard("hello") is False
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

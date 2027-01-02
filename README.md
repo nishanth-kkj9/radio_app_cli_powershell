@@ -135,6 +135,9 @@ app does not probe stream URLs itself.
 | `r` / `rand`          | Play a random station                            |
 | `now`                 | Show current station, metadata, and player state |
 | `info`                | Show detailed station information                |
+| `like`                | Save the current track title to history          |
+| `copy`                | Copy the current track title to the clipboard    |
+| `history [N]`         | Show the last N heard track titles               |
 
 ### Browse
 
@@ -238,6 +241,7 @@ See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for terminal behavior and e
 | --------------------- | ----------------------------------------------------------------------- |
 | `favorites.json`      | Saved favorite stations                                                 |
 | `recent.json`         | Recently played (up to 20)                                              |
+| `history.json`        | Track titles heard at the prompt (up to 200)                            |
 | `session.json`        | Last station, volume, EQ preset/custom bands, mute (restored on launch) |
 | `cache\stations.json` | Persisted category caches (survive restarts)                            |
 | `recordings\`         | Stream recordings (transcoded to MP3)                                   |

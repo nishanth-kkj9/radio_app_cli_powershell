@@ -11,6 +11,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Track history: `history [N]` lists song titles heard so far, `like` saves
+  the current title and `copy` puts it on the clipboard (UTF-16 via `clip.exe`
+  so Indic text survives). Titles are recorded while the app sits at the
+  prompt (`history.json`, max 200, consecutive duplicates skipped).
 - `s` accepts Radio Browser filters: `s jazz country:IN lang:hindi tag:news`
   (`country:`/`countrycode:` → country code, `lang:`/`language:` → language,
   `tag:` → tag); other `key:value` words stay in the name query.

@@ -13,6 +13,7 @@ from __future__ import annotations
 import difflib
 import os
 import re
+import subprocess
 import sys
 import time
 from typing import Callable
@@ -53,6 +54,8 @@ from radio_ps.utils.storage import (
     save_favorites,
     load_recent,
     save_recent,
+    load_history,
+    save_history,
     load_session,
     save_session,
     pop_recovery_warnings,
@@ -262,6 +265,9 @@ _COMMAND_NAMES = (
     "buffer",
     "f",
     "eq",
+    "history",
+    "like",
+    "copy",
     "record",
     "stoprec",
     "stop",
@@ -304,6 +310,24 @@ _COMMAND_WORDS = {
     "stoprec": "stoprec",
     "clean": "clean",
 }
+
+
+def _copy_to_clipboard(text: str) -> bool:
+    """Put `text` on the Windows clipboard as UTF-16 so Indic text survives."""
+    if sys.platform != "win32":
+        return False
+    try:
+        payload = b"\xff\xfe" + text.encode("utf-16-le")
+        result = subprocess.run(
+            ["clip.exe"],
+            input=payload,
+            timeout=2,
+            check=False,
+        )
+        return result.returncode == 0
+    except Exception as e:
+        log(f"Clipboard copy failed: {e}", "debug")
+        return False
 
 
 def _suggest_command(cmd: str) -> str | None:
@@ -403,6 +427,8 @@ class RadioCLI:
         self._category = "top"
         self._favorites: list[dict] = []
         self._recent: list[dict] = []
+        self._history: list[dict] = []
+        self._history_loaded = False
         self._click_reported_url: str | None = None
         self._recording = False
         self._recording_path = None
@@ -503,6 +529,8 @@ class RadioCLI:
     def _load_data(self) -> None:
         self._favorites = load_favorites()
         self._recent = load_recent()
+        self._history = load_history()
+        self._history_loaded = True
         log(f"Loaded {len(self._favorites)} favorites, {len(self._recent)} recent", "info")
 
     def _save_session(self) -> None:
@@ -939,7 +967,7 @@ class RadioCLI:
         )
         self._console.print(p)
 
-    def _toolbar_text(self, width: int | None = None) -> str:
+    def _toolbar_text(self, width: int | None = None, record: bool = True) -> str:
         """One-line live status for the prompt's bottom toolbar.
 
         e.g. `▶ Jazz FM · ♪ Track title · 12:03 · vol 70 · ● REC · ☾ 14m`.
@@ -956,6 +984,8 @@ class RadioCLI:
         title = _display_title(meta.get("title") or "", url)
         if title:
             parts.append(f"♪ {title}")
+            if record:
+                self._record_track(name, title)
         if self._start_time is not None:
             parts.append(_fmt_elapsed(self._elapsed()))
         parts.append(f"vol {self._player.get_volume()}")
@@ -973,6 +1003,98 @@ class RadioCLI:
             return 0
         end = self._paused_at if self._paused_at is not None else time.time()
         return max(0, int(end - self._start_time))
+
+    def _record_track(self, station: str, title: str) -> None:
+        """Append a heard song title to the history (skips empty/duplicates).
+
+        Fed by the toolbar poll, so titles are captured only while the app is
+        sitting at the prompt (nothing is recorded while a command runs).
+        """
+        title = _strip_controls(title or "").strip()
+        station = _strip_controls(station or "").strip()
+        if not title:
+            return
+        if not self._history_loaded:
+            self._history = load_history()
+            self._history_loaded = True
+        last = self._history[-1] if self._history else None
+        if last and last.get("title") == title and last.get("station") == station:
+            return
+        self._history.append(
+            {
+                "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "station": station,
+                "title": title,
+            }
+        )
+        self._history = self._history[-200:]
+        save_history(self._history)
+
+    def _current_title(self) -> str:
+        """Track title currently reported by VLC (or empty)."""
+        if not self._player:
+            return ""
+        url = self._player.get_current_url() or ""
+        if not url:
+            return ""
+        meta = self._player.get_current_metadata()
+        return _display_title(meta.get("title") or "", url)
+
+    def _cmd_history(self, args: list[str]) -> None:
+        if not self._history_loaded:
+            self._history = load_history()
+            self._history_loaded = True
+        limit = 10
+        if args:
+            try:
+                limit = max(1, int(args[0]))
+            except ValueError:
+                self._console.print("[red]Usage: history [N][/red]")
+                return
+        if not self._history:
+            self._console.print("[dim]No track history yet.[/dim]")
+            return
+        for item in self._history[-limit:]:
+            t = _esc(item.get("time", ""))
+            st = _esc(item.get("station", ""))
+            ti = _esc(item.get("title", ""))
+            self._console.print(f"[dim]{t}[/dim] [cyan]{st}[/cyan] — {ti}")
+
+    def _cmd_like(self) -> None:
+        title = self._current_title()
+        if not title:
+            self._console.print(
+                "[yellow]No track title to save[/yellow] "
+                "[dim]— the stream is not sending ICY titles right now.[/dim]"
+            )
+            return
+        station = (self._current_station() or self._last_station or {}).get("name", "")
+        if not self._history_loaded:
+            self._history = load_history()
+            self._history_loaded = True
+        self._history.append(
+            {
+                "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "station": _strip_controls(station).strip(),
+                "title": title,
+            }
+        )
+        self._history = self._history[-200:]
+        save_history(self._history)
+        self._console.print(f"[green]Saved: {_esc(title)}[/green]")
+
+    def _cmd_copy(self) -> None:
+        title = self._current_title()
+        if not title:
+            self._console.print("[yellow]No track title to copy[/yellow]")
+            return
+        if _copy_to_clipboard(title):
+            self._console.print(f"[green]Copied: {_esc(title)}[/green]")
+        else:
+            self._console.print(
+                "[red]Could not copy to clipboard[/red] [dim]— clipboard needs clip.exe "
+                "(Windows).[/dim]"
+            )
 
     def _add_recent(self, s: dict) -> None:
         self._recent = [x for x in self._recent if x.get("url") != s.get("url")]
@@ -1104,6 +1226,12 @@ class RadioCLI:
             self._cmd_eq(args)
         elif cmd == "eq":
             self._show_eq()
+        elif cmd == "history":
+            self._cmd_history(args)
+        elif cmd == "like":
+            self._cmd_like()
+        elif cmd == "copy":
+            self._cmd_copy()
         elif cmd == "record" and args:
             self._cmd_record(args)
         elif cmd == "record":
@@ -1636,6 +1764,9 @@ class RadioCLI:
                     ("r / rand", "Random station"),
                     ("now", "Current station + track + VLC state"),
                     ("info", "Full station details & codec"),
+                    ("like", "Save the current track title to history"),
+                    ("copy", "Copy the current track title to the clipboard"),
+                    ("history [N]", "Show the last N heard track titles"),
                 ],
             ),
             (

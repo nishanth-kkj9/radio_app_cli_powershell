@@ -122,7 +122,8 @@ Favorites and recent are local views and do not require API queries.
 %APPDATA%\PowerShellRadioPro\
 ├── favorites.json
 ├── recent.json
-├── session.json      # volume, last station, EQ preset/custom bands, mute
+├── session.json      # volume, last station, EQ preset/custom bands, mute, buffer
+├── history.json      # track titles heard at the prompt (max 200)
 ├── history.txt       # prompt input history (prompt_toolkit)
 ├── radio_log.txt
 ├── recordings\

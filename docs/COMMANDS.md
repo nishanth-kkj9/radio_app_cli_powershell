@@ -15,6 +15,13 @@ This page expands the quick reference in `README.md`. The command dispatcher in 
 | `r`, `rand` | Choose a random station |
 | `now` | Display the Now Playing panel, including ICY metadata when available |
 | `info` | Display detailed station information such as URL, country, tags, bitrate, codec, and votes |
+| `like` | Save the current track title, station and time to `history.json` |
+| `copy` | Copy the current track title to the clipboard (UTF-16 via `clip.exe`, so Indic text survives) |
+| `history [N]` | Show the last `N` (default 10) track titles heard |
+
+Track titles are captured while the app is sitting at the prompt (the
+now-playing bar polls VLC once a second); titles that arrive while a command
+is running are not logged. Consecutive duplicates are skipped.
 
 ## Browse and search
 

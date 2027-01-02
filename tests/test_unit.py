@@ -230,6 +230,59 @@ def test_session_ignores_invalid_eq_and_mute(data_dir):
     assert session["muted"] is False
 
 
+def test_history_round_trip_and_cap(data_dir):
+    from radio_ps.utils.storage import load_history, save_history
+
+    assert load_history() == []
+    items = [
+        {"time": "2026-01-02T10:00:00", "station": "Jazz FM", "title": "Song A"},
+        {"time": "2026-01-02T10:05:00", "station": "Jazz FM", "title": "Song B"},
+    ]
+    assert save_history(items) is True
+    assert load_history() == items
+
+    many = [
+        {"time": f"t{i}", "station": "S", "title": f"T{i}"} for i in range(250)
+    ]
+    save_history(many)
+    loaded = load_history()
+    assert len(loaded) == 200
+    assert loaded[-1]["title"] == "T249"  # newest kept
+
+
+def test_history_corrupt_file_recovers_with_warning(data_dir):
+    from radio_ps.utils import storage
+
+    storage.pop_recovery_warnings()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "history.json").write_text("{not json!!", encoding="utf-8")
+    assert storage.load_history() == []
+    warnings = storage.pop_recovery_warnings()
+    assert any("history.json" in w for w in warnings)
+
+
+def test_history_drops_malformed_entries(data_dir):
+    import json
+    from pathlib import Path
+
+    from radio_ps.utils.storage import load_history
+
+    path = Path(data_dir) / "history.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            [
+                {"time": "t", "station": "S", "title": "OK"},
+                {"title": 5},
+                "junk",
+                {"time": "t2", "station": "S"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert [h["title"] for h in load_history()] == ["OK", "", ""]
+
+
 def test_find_vlc_dir_uses_registry_install(monkeypatch, tmp_path):
     from radio_ps.core import vlc_locator
 

@@ -239,6 +239,39 @@ def save_recent(data: list[dict]) -> bool:
     return _atomic_write(recent_file(), data[:MAX_RECENT])
 
 
+# Track history (song titles heard, newest last)
+
+MAX_HISTORY = 200
+
+
+def history_file() -> str:
+    return _file("history.json")
+
+
+def _clean_history_entry(d: object) -> dict | None:
+    """Keep only usable history records; missing fields become empty strings."""
+    if not isinstance(d, dict):
+        return None
+    out = {}
+    for key in ("time", "station", "title"):
+        value = d.get(key, "")
+        out[key] = value if isinstance(value, str) else ""
+    return out
+
+
+def load_history() -> list[dict]:
+    data = _load_json_with_recovery(history_file(), list)
+    if data is None:
+        return []
+    cleaned = (_clean_history_entry(d) for d in data)
+    return [h for h in cleaned if h is not None][-MAX_HISTORY:]
+
+
+def save_history(items: list[dict]) -> bool:
+    cleaned = [h for h in (_clean_history_entry(d) for d in items) if h is not None]
+    return _atomic_write(history_file(), cleaned[-MAX_HISTORY:])
+
+
 # Session
 
 
