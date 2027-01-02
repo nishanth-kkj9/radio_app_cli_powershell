@@ -143,7 +143,7 @@ The first eight are fetched from Radio Browser. `favorites` and `recent` are loc
 | --------------------- | --------------------------------------------- |
 | `v <0-100>`           | Set volume                                    |
 | `m`                   | Toggle mute                                   |
-| `f <n>`               | Add station to favorites                      |
+| `f <n>`               | Toggle favorite for station by number         |
 | `f`                   | Toggle favorite for the current station       |
 | `eq`                  | Show 10-band EQ panel                         |
 | `eq presets`          | List available presets                        |

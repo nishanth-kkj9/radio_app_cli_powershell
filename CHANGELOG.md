@@ -26,6 +26,8 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- `f <n>` now toggles a favorite like `f` does: running it on an existing
+  favorite removes it (it previously only ever added).
 - The elapsed listening timer no longer counts time spent paused.
 - Station names are no longer cut at `(` or ` - ` — "Radio City - Hindi" and
   "(90.4) Community FM" now display in full. Track titles containing `?` are

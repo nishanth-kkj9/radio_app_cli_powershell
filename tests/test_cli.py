@@ -1164,6 +1164,21 @@ def test_elapsed_counts_only_listening_time(cli, monkeypatch):
     assert cli._elapsed() == 15
 
 
+def test_favourite_by_number_toggles(cli):
+    """B10: `f <n>` must remove an existing favorite, like `f` does."""
+    from radio_ps.utils.storage import load_favorites
+
+    cli._stations = [{"name": "Jazz FM", "url": "http://jazz.example/stream"}]
+    cli._dispatch("f 1")
+    assert any(f["url"] == "http://jazz.example/stream" for f in cli._favorites)
+    c = _capture(cli)
+    cli._dispatch("f 1")
+    out = _plain(c.file.getvalue())
+    assert "Removed from favorites" in out
+    assert cli._favorites == []
+    assert load_favorites() == []
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

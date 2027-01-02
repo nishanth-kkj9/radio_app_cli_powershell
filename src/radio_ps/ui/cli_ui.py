@@ -1013,13 +1013,23 @@ class RadioCLI:
         try:
             idx = int(args[0]) - 1
             if 0 <= idx < len(self._stations):
-                s = self._stations[idx]
-                self._add_fav(s)
+                self._toggle_station_fav(self._stations[idx])
             else:
                 hint = f"1-{len(self._stations)}" if self._stations else "load stations first"
                 self._console.print(f"[red]Invalid station number[/red] [dim]Use {hint}.[/dim]")
         except ValueError:
             self._console.print("[red]Invalid number[/red] [dim]Usage: f <n>[/dim]")
+
+    def _toggle_station_fav(self, s: dict) -> None:
+        """Add `s` to favorites, or remove it when already saved."""
+        url = s.get("url")
+        label = _esc(s.get("name") or url or "station")
+        if any(x.get("url") == url for x in self._favorites):
+            self._favorites = [x for x in self._favorites if x.get("url") != url]
+            save_favorites(self._favorites)
+            self._console.print(f"[yellow]Removed from favorites: {label}[/yellow]")
+        else:
+            self._add_fav(s)
 
     def _toggle_fav(self) -> None:
         idx = self._current_index()
@@ -1035,14 +1045,7 @@ class RadioCLI:
                         "[yellow]No station selected[/yellow] [dim]— use f <n>[/dim]"
                     )
                 return
-        url = s.get("url")
-        label = _esc(s.get("name") or url or "station")
-        if any(x.get("url") == url for x in self._favorites):
-            self._favorites = [x for x in self._favorites if x.get("url") != url]
-            save_favorites(self._favorites)
-            self._console.print(f"[yellow]Removed from favorites: {label}[/yellow]")
-        else:
-            self._add_fav(s)
+        self._toggle_station_fav(s)
 
     def _add_fav(self, s: dict) -> None:
         url = s.get("url")
@@ -1324,7 +1327,7 @@ class RadioCLI:
                     ("v <0-100>", "Set volume"),
                     ("m", "Toggle mute"),
                     ("f", "Toggle favorite for current station"),
-                    ("f <n>", "Add station to favorites"),
+                    ("f <n>", "Toggle favorite for station by number"),
                     ("eq [preset]", "Show EQ / apply preset (partial ok)"),
                     ("eq presets", "List EQ presets"),
                     ("eq custom …", "Set all 10 bands (-20…+20 dB)"),
