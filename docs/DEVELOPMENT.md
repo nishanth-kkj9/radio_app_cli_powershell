@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Windows
-- Python 3.9 or newer
+- Python 3.11 or newer
 - Git
 - VLC for manual playback work
 - A PowerShell environment; Windows Terminal is recommended
@@ -54,7 +54,7 @@ The fixtures install a fake `vlc` module before application imports and isolate 
 
 The suite covers, among other areas:
 
-- EQ presets and clamping
+- EQ presets (`eq custom` rejects out-of-range values before it reaches the model)
 - URL and favicon sanitization
 - JSON persistence and migration behavior
 - station-cache preservation
@@ -73,7 +73,9 @@ The self-check exercises a broader cross-section of the application using fake V
 
 ## CI
 
-GitHub Actions runs on `windows-latest` with Python 3.11. The workflow:
+GitHub Actions runs on `windows-latest`. The workflow has two jobs:
+
+**test** (matrix: Python 3.11 and 3.15):
 
 1. checks out the repository,
 2. installs the package with development dependencies,
@@ -81,7 +83,17 @@ GitHub Actions runs on `windows-latest` with Python 3.11. The workflow:
 4. runs pytest,
 5. verifies `radio_ps.main` imports successfully.
 
-The workflow does not install a desktop VLC application; tests therefore must remain compatible with the fake VLC fixture unless a future CI job explicitly adds VLC.
+**vlc-smoke** (Python 3.11):
+
+1. installs 64-bit VLC with `choco install vlc`,
+2. installs the package,
+3. runs `python -m radio_ps --check` against the real libvlc,
+4. runs `python scripts/vlc_smoke.py` (plays and stops a local tone with the
+   dummy audio output).
+
+The **test** job does not install a desktop VLC application; its tests must
+remain compatible with the fake VLC fixture in `tests/conftest.py`. Only the
+`vlc-smoke` job exercises real libvlc.
 
 ## Recommended change workflow
 
@@ -110,7 +122,7 @@ For player, recording, terminal-art, or launcher changes, include the manual env
 Use the existing package boundaries:
 
 - `core/` — playback, API policy, EQ, configuration
-- `services/` — station fetching, liveness, caching, preload, refresh
+- `services/` — station fetching, caching, preload, refresh
 - `ui/` — Rich terminal UI and artwork
 - `utils/` — persistence, paths, logging
 - `tests/` — deterministic tests and fixtures

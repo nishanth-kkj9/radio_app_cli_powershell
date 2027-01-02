@@ -159,7 +159,52 @@ foreach ($pkg in $missing) {
 
 if ($needsInstall) {
     Write-Host ""
-    Write-Host "  Installing missing packages..." -ForegroundColor Cyan
+    Write-Host "  Missing packages: $($missing -join ', ')" -ForegroundColor Yellow
+    Write-Host "  Python: $pythonExe" -ForegroundColor DarkGray
+    $inVenv = $pythonExe -and ($pythonExe -match "\\.venv\\")
+    if (-not $inVenv -and -not [Console]::IsInputRedirected) {
+        Write-Host ""
+        Write-Host "  Nothing is installed until you choose. Options:" -ForegroundColor Cyan
+        Write-Host "    [1] Create a local .venv and install there (recommended - keeps your system Python clean)"
+        Write-Host "    [2] Install into the current Python ($pythonExe)"
+        Write-Host "    [3] Cancel"
+        $choice = Read-Host "  Choose 1, 2 or 3 [1]"
+        if ([string]::IsNullOrWhiteSpace($choice)) { $choice = "1" }
+        switch ($choice.Trim()) {
+            "1" {
+                $venvDir = Join-Path $scriptDir ".venv"
+                $venvPython = Join-Path $venvDir "Scripts\python.exe"
+                Write-Host "  Creating .venv ..." -ForegroundColor Cyan
+                & $pythonExe -m venv $venvDir
+                if ($LASTEXITCODE -ne 0 -or -not (Test-Path $venvPython)) {
+                    Write-Host "  [ERROR] Could not create .venv. Try manually:" -ForegroundColor Red
+                    Write-Host "    cd $scriptDir; python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -e ." -ForegroundColor Yellow
+                    Write-Host ""
+                    pause
+                    exit 1
+                }
+                $pythonExe = $venvPython
+            }
+            "2" {
+                # keep the detected interpreter
+            }
+            default {
+                Write-Host "  Cancelled. Nothing was installed." -ForegroundColor Yellow
+                Write-Host "  To install manually: cd $scriptDir; $pythonExe -m pip install -e ." -ForegroundColor DarkGray
+                exit 0
+            }
+        }
+    } else {
+        # Non-interactive (piped input / CI): never silently change an
+        # interpreter; keep the .venv path if we already have one, else stop.
+        if (-not $inVenv) {
+            Write-Host "  [ERROR] Missing packages and no interactive prompt available." -ForegroundColor Red
+            Write-Host "  Install manually: cd $scriptDir; $pythonExe -m pip install -e ." -ForegroundColor Yellow
+            Write-Host "  Or create a venv:  python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -e ." -ForegroundColor Yellow
+            exit 1
+        }
+    }
+    Write-Host "  Installing missing packages into $pythonExe ..." -ForegroundColor Cyan
     Push-Location $scriptDir
     & $pythonExe -m pip install --quiet -e .
     $installExit = $LASTEXITCODE

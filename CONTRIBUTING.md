@@ -33,7 +33,7 @@ python -m pip install -e .[dev]
 ```
 
 `Start-Radio.ps1` automatically uses `.venv` when it exists, so after the steps
-above you can just run `.\.Start-Radio.ps1`.
+above you can just run `.\Start-Radio.ps1`.
 
 ## Code Style
 

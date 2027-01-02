@@ -9,8 +9,6 @@ All notable user-facing changes are documented here. Implementation-only commits
   and `page <n>`. Station numbers stay global, so `p 55` works from any page;
   the caption reads `Page 1/3 · 55 stations · jazz`. Searches fetch up to 100
   results instead of silently stopping at 40.
-
-### Added
 - Audio output device selection: `devices` lists libvlc's output devices,
   `device <n>` selects one (saved in `session.json`, applied after `play()`,
   falls back to the default when the device is gone).
@@ -36,6 +34,30 @@ on Ctrl+C); `--duration` without `--play` is an argument error.
   current list to an M3U in the data directory and `import <path|https-url>`
   loads an M3U file or https playlist (512 KB limit, same URL safety check),
   merging by URL. Unsafe schemes are dropped.
+- Stations now keep their Radio Browser `stationuuid`, `countrycode`,
+  `language` and `homepage` fields (so saved favorites retain them too).
+- Each play is reported once to Radio Browser's click endpoint
+  (`/json/url/<uuid>`) on a background thread, as the API's client guide asks.
+  Set `RADIO_PS_NO_CLICKS=1` to turn this off.
+- Startup now announces the resumed last station (`Resumed: <name>`), and
+  `--no-resume` skips resuming it.
+- VLC is auto-detected from the Windows registry, `PATH`, or standard install
+  folders, so installs on any drive (e.g. `E:\program_files\VLC`) work.
+- `--check` now diagnoses VLC, writable data/cache, and saved JSON files;
+  `--check --online` optionally tests Radio Browser API reachability.
+- Session volume and last station are autosaved on change, and saved JSON files
+  rotate a `.bak` backup that is restored automatically when the primary file
+  is corrupt.
+- CI runs Python 3.11 and 3.15, plus a real-libvlc smoke job that plays and
+  stops a local test tone with dummy audio.
+- Minimum Python raised to 3.11 and runtime dependency floors raised to
+  `requests>=2.34.2`, `urllib3>=2.8.1`, `pillow>=13.0.0` to exclude known
+  vulnerable releases; pinned runtime versions added in `requirements.txt`.
+- `pause` command (alias `pp`) to pause/resume the live stream.
+- Category caches now persist to `%APPDATA%\PowerShellRadioPro\cache\stations.json`
+  and survive app restarts (atomic write, fail-soft).
+- Refresh timer backs off exponentially after repeated empty refreshes,
+  capped at 1 hour.
 - Track history: `history [N]` lists song titles heard so far, `like` saves
   the current title and `copy` puts it on the clipboard (UTF-16 via `clip.exe`
   so Indic text survives). Titles are recorded while the app sits at the
@@ -80,32 +102,9 @@ on Ctrl+C); `--duration` without `--play` is an argument error.
   per query and Indian stations first); `pop`/`jazz`/`classical`/`news` use
   `tag=`; `rock` merges `tag=rock` and `tag=classic rock`. Results are
   deduplicated by `stationuuid` (then normalised URL, preferring https).
-
-### Added
-- Stations now keep their Radio Browser `stationuuid`, `countrycode`,
-  `language` and `homepage` fields (so saved favorites retain them too).
-- Each play is reported once to Radio Browser's click endpoint
-  (`/json/url/<uuid>`) on a background thread, as the API's client guide asks.
-  Set `RADIO_PS_NO_CLICKS=1` to turn this off.
-- Startup now announces the resumed last station (`Resumed: <name>`), and
-  `--no-resume` skips resuming it.
-- VLC is auto-detected from the Windows registry, `PATH`, or standard install
-  folders, so installs on any drive (e.g. `E:\program_files\VLC`) work.
-- `--check` now diagnoses VLC, writable data/cache, and saved JSON files;
-  `--check --online` optionally tests Radio Browser API reachability.
-- Session volume and last station are autosaved on change, and saved JSON files
-  rotate a `.bak` backup that is restored automatically when the primary file
-  is corrupt.
-- CI runs Python 3.11 and 3.15, plus a real-libvlc smoke job that plays and
-  stops a local test tone with dummy audio.
-- Minimum Python raised to 3.11 and runtime dependency floors raised to
-  `requests>=2.34.2`, `urllib3>=2.8.1`, `pillow>=13.0.0` to exclude known
-  vulnerable releases; pinned runtime versions added in `requirements.txt`.
-- `pause` command (alias `pp`) to pause/resume the live stream.
-- Category caches now persist to `%APPDATA%\PowerShellRadioPro\cache\stations.json`
-  and survive app restarts (atomic write, fail-soft).
-- Refresh timer backs off exponentially after repeated empty refreshes,
-  capped at 1 hour.
+- The launcher (`Start-Radio.ps1`) no longer installs packages silently: when
+  anything is missing it asks first, offering to create a local `.venv`
+  (recommended), install into the current Python, or cancel.
 
 ### Fixed
 - Output written to a pipe or file (stdout is not a terminal) no longer

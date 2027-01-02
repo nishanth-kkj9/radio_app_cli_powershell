@@ -76,16 +76,7 @@ station applies its saved volume without changing the global volume.
 
 `m` toggles mute while retaining the configured volume for unmute.
 
-The sleep timer:
-
-```text
-sleep 30      # stop playback in 30 minutes (fades out over the last 10 s)
-sleep 23:30   # stop at the clock time (tomorrow if it has already passed)
-sleep off     # cancel it; full volume is restored
-sleep         # show the time left
-```
-
-The timer keeps running while you switch stations (`n` / `b`).
+See [Sleep timer](#sleep-timer) below for `sleep`.
 
 `record [name] for <minutes>` records for a fixed time and stops itself;
 playback keeps running.
@@ -109,7 +100,9 @@ eq custom 1 2 3 4 5 6 7 8 9 10
 eq none             # disable EQ
 ```
 
-Custom mode requires exactly ten numeric gains. Each band is clamped to `-20..+20 dB`.
+Custom mode requires exactly ten numeric gains in `-20..+20 dB`; out-of-range
+or non-numeric values are rejected with an error (the current EQ is unchanged),
+not silently clamped.
 
 Presets:
 
@@ -135,13 +128,23 @@ stoprec
 
 Recordings are written under `%APPDATA%\PowerShellRadioPro\recordings\` by default. The implementation sanitizes the requested filename and uses a VLC transcoding chain to produce MP3 output.
 
+**Record for personal use only.** The app records public radio streams for your
+own listening; broadcasters' and rights holders' terms still apply. For
+example, Prasar Bharati's site terms limit use of its material to personal or
+educational purposes. Do not redistribute recordings commercially.
+
 ## Sleep timer
 
 ```text
-sleep 30
+sleep 30        # stop playback in 30 minutes (fades out over the last 10 s)
+sleep 23:30     # stop at a clock time (tomorrow if it has already passed)
+sleep off       # cancel the timer and restore full volume
+sleep           # show the time left
 ```
 
-Running the command again replaces the current timer. The timer is cancelled when the application shuts down.
+Running `sleep <min>` or `sleep <HH:MM>` again replaces the current timer. The
+timer keeps running while you switch stations and is cancelled when the
+application shuts down.
 
 ## Cache and diagnostics
 

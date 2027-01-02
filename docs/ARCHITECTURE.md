@@ -102,7 +102,7 @@ The application data directory is resolved by `utils.paths.get_app_data_dir()`:
 - `RADIO_PS_DATA_DIR` when explicitly set.
 - Otherwise `%APPDATA%\PowerShellRadioPro`.
 
-`storage.py` persists favorites, recent stations (maximum 20), and session state. Writes use a temporary file followed by `os.replace()`.
+`storage.py` persists favorites, recent stations (maximum 20), session state (volume, last station, EQ preset/custom bands, mute, buffer, output device), track history (maximum 200 titles), and the block list. Writes use a temporary file followed by `os.replace()`.
 
 The station service separately persists `cache\stations.json`. Artwork uses `cache\logos\`, keyed by a SHA-1 digest of the favicon URL. The logger writes a rotating `radio_log.txt` file with a 2 MB limit and three backups.
 

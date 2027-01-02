@@ -302,6 +302,9 @@ def test_find_vlc_dir_uses_registry_install(monkeypatch, tmp_path):
     install = tmp_path / "custom_vlc"
     install.mkdir()
     (install / "libvlc.dll").write_bytes(b"")
+    # find_vlc_dir() is Windows-only by design; pretend to be on win32 so the
+    # test runs the same on every platform (CI runs on Linux dev machines too).
+    monkeypatch.setattr(vlc_locator.sys, "platform", "win32")
     monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [str(install)])
     monkeypatch.setattr(vlc_locator, "_path_vlc_dirs", lambda: [])
     assert vlc_locator.find_vlc_dir() == str(install)
@@ -313,10 +316,22 @@ def test_find_vlc_dir_uses_path_entry(monkeypatch, tmp_path):
     install = tmp_path / "path_vlc"
     install.mkdir()
     (install / "libvlc.dll").write_bytes(b"")
+    monkeypatch.setattr(vlc_locator.sys, "platform", "win32")
     monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [])
     monkeypatch.setattr(vlc_locator, "_path_vlc_dirs", lambda: [str(install)])
     monkeypatch.setattr(vlc_locator, "VLC_DIR_CANDIDATES", [])
     assert vlc_locator.find_vlc_dir() == str(install)
+
+
+def test_find_vlc_dir_returns_none_off_windows(monkeypatch, tmp_path):
+    from radio_ps.core import vlc_locator
+
+    install = tmp_path / "vlc"
+    install.mkdir()
+    (install / "libvlc.dll").write_bytes(b"")
+    monkeypatch.setattr(vlc_locator.sys, "platform", "linux")
+    monkeypatch.setattr(vlc_locator, "_registry_vlc_dirs", lambda: [str(install)])
+    assert vlc_locator.find_vlc_dir() is None
 
 
 def test_doctor_checks_storage_and_reports_ready(data_dir, capsys):
