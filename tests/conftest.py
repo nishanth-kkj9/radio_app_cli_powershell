@@ -86,9 +86,7 @@ class _FakeMediaPlayer:
 
     def pause(self):
         # libvlc pause() toggles between playing and paused
-        self.state = (
-            _FakeState.Playing if self.state == _FakeState.Paused else _FakeState.Paused
-        )
+        self.state = _FakeState.Playing if self.state == _FakeState.Paused else _FakeState.Paused
 
     def audio_set_volume(self, vol):
         self.volume = vol
@@ -174,6 +172,13 @@ def _install_fake_vlc():
 
 
 _install_fake_vlc()
+
+
+@pytest.fixture(autouse=True)
+def _deterministic_terminal_env(monkeypatch):
+    """Keep terminal-sensitive tests independent of the caller's shell env."""
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
 
 
 @pytest.fixture(autouse=True)
