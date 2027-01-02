@@ -26,6 +26,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- Ctrl+C while a command is running (e.g. a slow search) now prints
+  `Cancelled` and returns to the prompt instead of quitting the app. Ctrl+C at
+  an empty prompt (or EOF) still quits and saves the session.
 - `f <n>` now toggles a favorite like `f` does: running it on an existing
   favorite removes it (it previously only ever added).
 - The elapsed listening timer no longer counts time spent paused.

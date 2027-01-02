@@ -738,12 +738,16 @@ class RadioCLI:
         while True:
             try:
                 line = self._console.input(self._prompt()).strip()
-                if not line:
-                    continue
-                if self._dispatch(line):
-                    break
             except (KeyboardInterrupt, EOFError):
                 break
+            if not line:
+                continue
+            try:
+                if self._dispatch(line):
+                    break
+            except KeyboardInterrupt:
+                self._console.print("[yellow]Cancelled[/yellow]")
+                log("Command cancelled by user (Ctrl+C)", "info")
             except Exception as e:
                 self._console.print(f"[red]Error: {_esc(e)}[/red]")
                 log(f"Command error: {e}", "error")
@@ -1351,6 +1355,7 @@ class RadioCLI:
                     ("refresh", "Force-refresh all category caches"),
                     ("clean / cls", "Clear terminal and redraw"),
                     ("h", "Show this help"),
+                    ("Ctrl+C", "Cancel a running command (at the prompt: quit)"),
                     ("q / exit", "Quit and save session"),
                 ],
             ),

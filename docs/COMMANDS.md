@@ -100,6 +100,10 @@ Running the command again replaces the current timer. The timer is cancelled whe
 | `h` | Show the complete interactive help |
 | `q` | Save session state and quit |
 
+Pressing **Ctrl+C while a command is running** (for example a slow search)
+prints `Cancelled` and returns to the prompt. Ctrl+C at an empty prompt, or
+Ctrl+Z/EOF, quits and saves the session as usual.
+
 ## Startup options
 
 The Python entry point supports:

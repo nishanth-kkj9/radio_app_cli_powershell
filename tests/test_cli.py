@@ -1179,6 +1179,34 @@ def test_favourite_by_number_toggles(cli):
     assert load_favorites() == []
 
 
+def test_ctrl_c_during_command_cancels_not_quits(cli, monkeypatch):
+    """B13: Ctrl+C while a command runs returns to the prompt."""
+    calls = []
+
+    def interrupted(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyboardInterrupt
+        return []
+
+    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", interrupted)
+    typed = iter(["s jazz", "s jazz", "q"])
+    c = _capture(cli)
+    monkeypatch.setattr(cli._console, "input", lambda *a, **k: next(typed))
+    cli._cmd_loop()
+    out = _plain(c.file.getvalue())
+    assert len(calls) == 2
+    assert "Cancelled" in out
+
+
+def test_ctrl_c_at_empty_prompt_quits(cli, monkeypatch):
+    def interrupt(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli._console, "input", interrupt)
+    cli._cmd_loop()  # returns (shuts down) instead of looping forever
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 
