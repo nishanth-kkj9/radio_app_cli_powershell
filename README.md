@@ -162,23 +162,25 @@ app does not probe stream URLs itself.
 
 ### Audio and favorites
 
-| Command               | Action                                        |
-| --------------------- | --------------------------------------------- |
-| `v <0-100>`           | Set volume                                    |
-| `m`                   | Toggle mute                                   |
-| `buffer <1-30>`       | Network buffer seconds (next play)            |
-| `f <n>`               | Toggle favorite for station by number         |
-| `f`                   | Toggle favorite for the current station       |
-| `eq`                  | Show 10-band EQ panel                         |
-| `eq presets`          | List available presets                        |
-| `eq <name>`           | Apply preset — partial names work (`eq bass`) |
-| `eq custom <b0…b9>`   | Set all 10 bands manually (−20…+20 dB)        |
-| `sleep <minutes>`     | Sleep timer (run again to restart)            |
-| `f <n>`               | Add/remove a station from favorites           |
-| `eq`                  | Show equalizer panel                          |
-| `eq <preset>`         | Apply an EQ preset; unique partial names work |
-| `eq custom <b0...b9>` | Set ten custom bands, clamped to ±20 dB       |
-| `sleep <minutes>`     | Start/restart the sleep timer                 |
+| Command                   | Action                                           |
+| ------------------------- | ------------------------------------------------ |
+| `v <0-100>`               | Set volume                                       |
+| `m`                       | Toggle mute                                      |
+| `buffer <1-30>`           | Network buffer seconds (next play)               |
+| `f <n>`                   | Toggle favorite for station by number            |
+| `f`                       | Toggle favorite for the current station          |
+| `eq`                      | Show 10-band EQ panel                            |
+| `eq presets`              | List available presets                           |
+| `eq <name>`               | Apply preset — partial names work (`eq bass`)    |
+| `eq custom <b0…b9>`       | Set all 10 bands manually (−20…+20 dB)           |
+| `sleep <min\|HH:MM\|off>` | Sleep timer (10 s fade); `sleep` shows time left |
+| `f <n>`                   | Add/remove a station from favorites              |
+| `eq`                      | Show equalizer panel                             |
+| `eq <preset>`             | Apply an EQ preset; unique partial names work    |
+| `eq custom <b0...b9>`     | Set ten custom bands, clamped to ±20 dB          |
+| `sleep <min\|HH:MM>`      | Start/restart the sleep timer (10 s fade)        |
+| `sleep off`               | Cancel the sleep timer                           |
+| `sleep`                   | Show time left on the sleep timer                |
 
 ### Recording and system
 

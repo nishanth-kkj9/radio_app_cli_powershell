@@ -35,6 +35,11 @@ All notable user-facing changes are documented here. Implementation-only commits
   stdin (pipes, tests) keeps the plain `Console.input` fallback.
 
 ### Changed
+- The sleep timer now fades the volume out over the last 10 seconds (the saved
+  volume is unchanged), accepts a clock time (`sleep 23:30`), can be cancelled
+  with `sleep off`, and `sleep` alone shows the time left. It waits on a
+  cancel event instead of fixed one-minute sleeps, so cancelling is instant;
+  it keeps running while you switch stations.
 - Startup hints now include `cat hindi`, `v` and `stop`, and an unknown
   command suggests the closest valid one (`serach` → `s`, `stpo` → `stop`).
 - The station list's Quality column now shows real values (e.g. `128k MP3`)

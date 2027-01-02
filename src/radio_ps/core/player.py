@@ -140,6 +140,7 @@ class RadioPlayer:
         self._on_playing_cb = on_playing
         self._volume = 70
         self._muted = False
+        self._fade = 1.0  # sleep-timer volume multiplier (1.0 = no fade)
         self._buffer_seconds = 3  # :network-caching, 1-30 s
         self.equalizer = Equalizer()
         self._eq_obj = None  # Keep VLC EQ object alive (prevent GC)
@@ -265,7 +266,7 @@ class RadioPlayer:
                 return False
 
             # Apply volume and EQ right after play()
-            self._player.audio_set_volume(0 if self._muted else self._volume)
+            self._apply_audible_volume()
             self._apply_eq()
 
         log(f"Playing: {url}", "info")
@@ -427,7 +428,7 @@ class RadioPlayer:
                     self._media = media
                     self._play_attempt += 1
                     self._player.play()
-                    self._player.audio_set_volume(0 if self._muted else self._volume)
+                    self._apply_audible_volume()
                     self._apply_eq()
                 except Exception as e:
                     log(f"Reconnect attempt failed: {e}", "error")
@@ -452,8 +453,22 @@ class RadioPlayer:
     def set_volume(self, vol: int):
         vol = max(0, min(100, int(vol)))
         self._volume = vol
-        if not self._muted:
-            self._player.audio_set_volume(vol)
+        self._apply_audible_volume()
+
+    def set_fade(self, factor: float) -> None:
+        """Sleep-timer fade: audible volume = volume * factor, saved volume untouched."""
+        try:
+            value = float(factor)
+        except (TypeError, ValueError):
+            value = 1.0
+        self._fade = max(0.0, min(1.0, value))
+        self._apply_audible_volume()
+
+    def _apply_audible_volume(self) -> None:
+        if self._muted:
+            self._player.audio_set_volume(0)
+            return
+        self._player.audio_set_volume(int(round(self._volume * self._fade)))
 
     def get_volume(self) -> int:
         return self._volume
@@ -470,7 +485,7 @@ class RadioPlayer:
 
     def toggle_mute(self) -> bool:
         self._muted = not self._muted
-        self._player.audio_set_volume(0 if self._muted else self._volume)
+        self._apply_audible_volume()
         return self._muted
 
     def is_muted(self) -> bool:

@@ -442,6 +442,7 @@ class RadioCLI:
         self._recording_path = None
         self._sleep_thread: threading.Thread | None = None
         self._sleep_cancel = threading.Event()
+        self._sleep_target: float | None = None  # time.monotonic() deadline
         self._start_time: float | None = None
         self._paused_at: float | None = None
 
@@ -1824,41 +1825,127 @@ class RadioCLI:
             return
         self._console.print(f"[green]Saved: {_esc(path)} ({size // 1024} KB)[/green]")
 
-    def _cmd_sleep(self, args: list[str]) -> None:
-        try:
-            mins = int(args[0])
-        except (ValueError, IndexError):
-            self._console.print("[red]Usage: sleep <minutes>[/red]")
-            return
-        if mins < 1:
-            self._console.print("[red]Usage: sleep <minutes>[/red]")
-            return
-        restarted = bool(self._sleep_thread and self._sleep_thread.is_alive())
-        if restarted:
+    _SLEEP_FADE_SECONDS = 10.0
+
+    def _wait_cancel(self, cancel: threading.Event, seconds: float) -> bool:
+        """Block up to `seconds` on the cancel event (seam for tests)."""
+        return cancel.wait(seconds)
+
+    def _sleep_remaining(self) -> int | None:
+        if self._sleep_target is None:
+            return None
+        if self._sleep_thread is not None and not self._sleep_thread.is_alive():
+            return None
+        return max(0, int(round(self._sleep_target - time.monotonic())))
+
+    def _cancel_sleep(self) -> None:
+        """Stop a pending sleep timer, restoring full volume if it was fading."""
+        if self._sleep_cancel:
             self._sleep_cancel.set()
+        self._sleep_target = None
+        if self._player:
+            try:
+                self._player.set_fade(1.0)
+            except Exception:
+                pass
+
+    def _cmd_sleep(self, args: list[str]) -> None:
+        if not args:
+            left = self._sleep_remaining()
+            if left is None:
+                self._console.print(
+                    "[dim]No sleep timer set[/dim] [dim]·[/dim] "
+                    "Usage: sleep <minutes | HH:MM | off>"
+                )
+                return
+            mins, secs = divmod(left, 60)
+            self._console.print(f"[yellow]☾ Sleep in {mins}m {secs:02d}s[/yellow]")
+            return
+        token = args[0].strip().lower()
+        if token == "off":
+            running = self._sleep_thread is not None and self._sleep_thread.is_alive()
+            self._cancel_sleep()
+            self._sleep_thread = None
+            if running:
+                self._console.print("[green]Sleep timer cancelled[/green]")
+            else:
+                self._console.print("[yellow]No sleep timer was set[/yellow]")
+            return
+        seconds: float | None = None
+        label = token
+        if ":" in token:
+            # Clock time: sleep 23:30 (tomorrow if that time already passed).
+            try:
+                hh, mm = (int(p) for p in token.split(":", 1))
+                if not (0 <= hh < 24 and 0 <= mm < 60):
+                    raise ValueError
+            except ValueError:
+                self._console.print("[red]Usage: sleep <minutes | HH:MM | off>[/red]")
+                return
+            now = time.localtime()
+            target = time.mktime((now[0], now[1], now[2], hh, mm, 0, 0, 0, -1))
+            if target <= time.time():
+                target += 24 * 3600
+            seconds = target - time.time()
+            label = f"{hh:02d}:{mm:02d}"
+        else:
+            try:
+                mins = int(token)
+            except ValueError:
+                self._console.print("[red]Usage: sleep <minutes | HH:MM | off>[/red]")
+                return
+            if mins < 1:
+                self._console.print("[red]Usage: sleep <minutes | HH:MM | off>[/red]")
+                return
+            seconds = mins * 60.0
+            label = f"{mins} min"
+
+        restarted = bool(self._sleep_thread and self._sleep_thread.is_alive())
+        self._cancel_sleep()
         cancel = threading.Event()
         self._sleep_cancel = cancel
+        target = time.monotonic() + seconds
+        self._sleep_target = target
 
         def _sleep_task():
-            for _ in range(mins * 60, 0, -60):
+            try:
+                while True:
+                    if cancel.is_set():
+                        return
+                    remaining = target - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    if remaining <= self._SLEEP_FADE_SECONDS:
+                        self._player.set_fade(remaining / self._SLEEP_FADE_SECONDS)
+                        step = min(0.5, remaining)
+                    else:
+                        step = min(1.0, remaining - self._SLEEP_FADE_SECONDS)
+                    if self._wait_cancel(cancel, step):
+                        return
                 if cancel.is_set():
                     return
-                time.sleep(60)
-            if cancel.is_set():
-                return
-            self._player.stop()
-            self._start_time = None
-            self._paused_at = None
-            if self._recording:
-                self._end_recording()
-                self._console.print("[cyan]Sleep timer: playback stopped (recording ended)[/cyan]")
-            else:
-                self._console.print("[cyan]Sleep timer: playback stopped[/cyan]")
+                self._player.stop()
+                self._start_time = None
+                self._paused_at = None
+                if self._recording:
+                    self._end_recording()
+                    self._console.print(
+                        "[cyan]Sleep timer: playback stopped (recording ended)[/cyan]"
+                    )
+                else:
+                    self._console.print("[cyan]Sleep timer: playback stopped[/cyan]")
+            finally:
+                # Always restore full volume after the timer ends or is cancelled.
+                try:
+                    if self._player:
+                        self._player.set_fade(1.0)
+                except Exception:
+                    pass
 
         self._sleep_thread = threading.Thread(target=_sleep_task, daemon=True)
         self._sleep_thread.start()
         action = "restarted" if restarted else "set"
-        self._console.print(f"[green]Sleep timer {action}: {mins} min[/green]")
+        self._console.print(f"[green]Sleep timer {action}: {label}[/green]")
 
     def _show_help(self) -> None:
         groups = [
@@ -1904,7 +1991,10 @@ class RadioCLI:
                     ("eq [preset]", "Show EQ / apply preset (partial ok)"),
                     ("eq presets", "List EQ presets"),
                     ("eq custom …", "Set all 10 bands (-20…+20 dB)"),
-                    ("sleep <min>", "Sleep timer (re-run to restart)"),
+                    ("sleep <min>", "Sleep timer; fades out for 10 s (re-run to restart)"),
+                    ("sleep <HH:MM>", "Stop at a clock time (e.g. sleep 23:30)"),
+                    ("sleep off", "Cancel the sleep timer"),
+                    ("sleep", "Show time left on the sleep timer"),
                 ],
             ),
             (
@@ -2055,8 +2145,7 @@ class RadioCLI:
 
     def _shutdown(self) -> None:
         stop_refresh_timer()
-        if self._sleep_cancel:
-            self._sleep_cancel.set()
+        self._cancel_sleep()
         if self._player:
             self._save_session()
             self._player.shutdown()

@@ -1,5 +1,7 @@
 """CLI dispatch regression tests (run on the fake vlc module from conftest)."""
 
+import pytest
+
 
 def test_cli_helpers():
     from radio_ps.ui.cli_ui import _clean_name, _fmt_elapsed, _quality_badge, _truncate
@@ -103,7 +105,7 @@ def test_bare_command_usage_hints(cli):
     for command, expected in (
         ("sort", "Usage: sort <name|bitrate|votes|country>"),
         ("v", "Usage: v <0-100>"),
-        ("sleep", "Usage: sleep <minutes>"),
+        ("sleep", "Usage: sleep <minutes | HH:MM | off>"),
     ):
         c = _capture(cli)
         cli._dispatch(command)
@@ -552,8 +554,6 @@ def test_sleep_rejects_zero_and_negative(cli):
 def test_cancelled_sleep_timer_does_not_stop_playback(cli, monkeypatch):
     import threading
 
-    import radio_ps.ui.cli_ui as ui_mod
-
     started_first = threading.Event()
     started_second = threading.Event()
     release_first = threading.Event()
@@ -562,18 +562,19 @@ def test_cancelled_sleep_timer_does_not_stop_playback(cli, monkeypatch):
     call_lock = threading.Lock()
     calls = [0]
 
-    def fake_sleep(_seconds):
+    def fake_wait(_cancel, _seconds):
         with call_lock:
             calls[0] += 1
             call = calls[0]
         if call == 1:
             started_first.set()
             release_first.wait(2)
-        else:
-            started_second.set()
-            release_second.wait(2)
+            return False
+        started_second.set()
+        release_second.wait(2)
+        return True
 
-    monkeypatch.setattr(ui_mod.time, "sleep", fake_sleep)
+    monkeypatch.setattr(cli, "_wait_cancel", fake_wait)
     cli._player.stop = lambda: stops.append(True)
 
     cli._cmd_sleep(["1"])
@@ -962,7 +963,14 @@ def test_sleep_timer_ends_active_recording(cli, monkeypatch):
     cli._dispatch("p 1")
     cli._dispatch("record")
     assert cli._recording is True
-    monkeypatch.setattr(ui_mod.time, "sleep", lambda _s: None)
+    now = [0.0]
+
+    def fast_wait(cancel, seconds):
+        now[0] += seconds
+        return cancel.is_set()
+
+    monkeypatch.setattr(ui_mod.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(cli, "_wait_cancel", fast_wait)
     cli._cmd_sleep(["1"])
     cli._sleep_thread.join(2)
     assert not cli._sleep_thread.is_alive()
@@ -1838,6 +1846,129 @@ def test_import_from_https_url_with_size_limit(cli, monkeypatch):
     c = _capture(cli)
     cli._dispatch("import https://lists.example/big.m3u")
     assert "too large" in _plain(c.file.getvalue()).lower()
+
+
+def test_player_set_fade_scales_audible_volume_only(cli):
+    player = cli._player
+    player.set_volume(80)
+    player.set_fade(0.5)
+    assert player.get_volume() == 80  # saved volume unchanged
+    assert player._player.volume == 40
+    player.set_fade(1.0)
+    assert player._player.volume == 80
+
+
+def test_sleep_off_cancels(cli):
+    def wait_like_real(cancel, seconds):
+        return cancel.wait(seconds)
+
+    cli._wait_cancel = wait_like_real  # blocks until cancelled like the real one
+    cli._cmd_sleep(["5"])
+    assert cli._sleep_thread is not None and cli._sleep_thread.is_alive()
+    c = _capture(cli)
+    cli._cmd_sleep(["off"])
+    assert cli._sleep_thread is None or not cli._sleep_thread.is_alive()
+    assert "cancel" in _plain(c.file.getvalue()).lower()
+    assert cli._sleep_target is None
+
+
+def test_sleep_with_no_args_shows_time_left(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    now = [1000.0]
+    monkeypatch.setattr(ui_mod.time, "monotonic", lambda: now[0])
+
+    def wait_like_real(cancel, seconds):
+        return cancel.wait(seconds)
+
+    cli._wait_cancel = wait_like_real
+    cli._cmd_sleep(["10"])
+    assert cli._sleep_target == pytest.approx(1600.0)
+    c = _capture(cli)
+    cli._cmd_sleep([])
+    out = _plain(c.file.getvalue())
+    assert "Sleep in 10m 00s" in out
+
+
+def test_sleep_clock_time_sets_target(cli, monkeypatch):
+    import time as _t
+
+    import radio_ps.ui.cli_ui as ui_mod
+
+    # Fake clock: "now" is 22:00, the timer should fire in 90 minutes.
+    fake_now = _t.mktime((2026, 1, 2, 22, 0, 0, 0, 0, -1))
+    monkeypatch.setattr(ui_mod.time, "time", lambda: fake_now)
+    monkeypatch.setattr(ui_mod.time, "localtime", lambda *a: _fake_tm(22, 0))
+    monkeypatch.setattr(ui_mod.time, "monotonic", lambda: 1000.0)
+
+    def wait_like_real(cancel, seconds):
+        return cancel.wait(seconds)
+
+    cli._wait_cancel = wait_like_real
+    c = _capture(cli)
+    cli._cmd_sleep(["23:30"])
+    assert "23:30" in _plain(c.file.getvalue())
+    assert cli._sleep_target is not None
+    assert cli._sleep_target - 1000.0 == pytest.approx(90 * 60, abs=2)
+
+
+def _fake_tm(hour, minute):
+    import time as _t
+
+    return _t.struct_time((2026, 1, 2, hour, minute, 0, 4, 2, -1))
+
+
+def test_sleep_timer_survives_next_and_prev(cli, monkeypatch):
+    def wait_like_real(cancel, seconds):
+        return cancel.wait(seconds)
+
+    cli._wait_cancel = wait_like_real
+    cli._stations = [
+        {"name": "A", "url": "http://a.example/stream"},
+        {"name": "B", "url": "http://b.example/stream"},
+    ]
+    cli._dispatch("p 1")
+    cli._cmd_sleep(["5"])
+    thread = cli._sleep_thread
+    assert thread is not None and thread.is_alive()
+    cli._dispatch("n")
+    cli._dispatch("b")
+    assert cli._sleep_thread is thread and cli._sleep_thread.is_alive()
+    assert cli._sleep_target is not None
+    cli._sleep_cancel.set()
+    thread.join(2)
+
+
+def test_sleep_timer_fades_and_restores_volume(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._player.set_volume(80)
+    now = [100.0]
+    monkeypatch.setattr(ui_mod.time, "monotonic", lambda: now[0])
+    volumes = []
+    orig_set_volume = cli._player._player.audio_set_volume
+
+    def spy(vol):
+        volumes.append(vol)
+        orig_set_volume(vol)
+
+    cli._player._player.audio_set_volume = spy
+    monkeypatch.setattr(ui_mod.time, "sleep", lambda s: None)
+
+    def fast_wait(cancel, seconds):
+        now[0] += seconds
+        return False
+
+    cli._wait_cancel = fast_wait
+    cli._cmd_sleep(["1"])  # 60 s: the last 10 s fade
+    cli._sleep_thread.join(2)
+    assert not cli._sleep_thread.is_alive()
+    assert any(0 < v < 80 for v in volumes)  # fade wrote intermediate volumes
+    assert cli._player._player.volume == 80  # restored after stop
+    assert cli._player.get_volume() == 80
+    assert cli._player.get_current_url() is None
 
 
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
