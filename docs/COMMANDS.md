@@ -46,6 +46,9 @@ Lists are paged at 20 stations per page (caption shows `Page 1/3 · 55 stations 
 
 `m` toggles mute while retaining the configured volume for unmute.
 
+`buffer <1-30>` sets the network buffer in seconds (default 3) for streams that
+stutter; it is stored in the session and applies from the next play.
+
 ## Equalizer
 
 ```text

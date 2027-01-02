@@ -1560,6 +1560,43 @@ def test_custom_eq_and_unmute_restored(cli):
     assert fresh._player.equalizer.get_bands() == [float(i) for i in range(1, 11)]
 
 
+def test_buffer_setting_applies_to_next_play(cli):
+    """Task 27: `buffer 10` gives :network-caching=10000 on the next media."""
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("buffer 10")
+    assert cli._player.get_buffer() == 10
+    assert load_session().get("buffer") == 10
+    cli._dispatch("p 1")
+    assert ":network-caching=10000" in cli._player._media.options
+    # Saved value is restored by a fresh player.
+    from radio_ps.core.player import RadioPlayer
+
+    fresh = RadioPlayer()
+    assert fresh.get_buffer() == 3  # default
+    fresh.shutdown()
+
+
+def test_buffer_validation(cli):
+    c = _capture(cli)
+    for cmd in ("buffer 0", "buffer 31", "buffer abc", "buffer"):
+        cli._dispatch(cmd)
+    out = _plain(c.file.getvalue())
+    assert out.count("Usage: buffer <1-30>") + out.count("between 1 and 30") >= 4
+    assert cli._player.get_buffer() == 3
+
+
+def test_buffer_restored_from_session(cli):
+    from radio_ps.utils.storage import save_session
+    from radio_ps.ui.cli_ui import RadioCLI
+
+    save_session(70, None, buffer=12)
+    fresh = RadioCLI()
+    fresh._init_player()
+    assert fresh._player.get_buffer() == 12
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

@@ -140,6 +140,7 @@ class RadioPlayer:
         self._on_playing_cb = on_playing
         self._volume = 70
         self._muted = False
+        self._buffer_seconds = 3  # :network-caching, 1-30 s
         self.equalizer = Equalizer()
         self._eq_obj = None  # Keep VLC EQ object alive (prevent GC)
 
@@ -251,8 +252,8 @@ class RadioPlayer:
 
             # Build media with per-item network options
             media = self._instance.media_new(url)
-            media.add_option(":network-caching=3000")
-            media.add_option(":live-caching=3000")
+            media.add_option(f":network-caching={self._buffer_seconds * 1000}")
+            media.add_option(f":live-caching={self._buffer_seconds * 1000}")
             media.add_option(":http-reconnect")
             self._player.set_media(media)
             self._media = media
@@ -420,7 +421,7 @@ class RadioPlayer:
                     return  # Stream recovered on its own during the backoff delay
                 try:
                     media = self._instance.media_new(url)
-                    media.add_option(":network-caching=3000")
+                    media.add_option(f":network-caching={self._buffer_seconds * 1000}")
                     media.add_option(":http-reconnect")
                     self._player.set_media(media)
                     self._media = media
@@ -456,6 +457,16 @@ class RadioPlayer:
 
     def get_volume(self) -> int:
         return self._volume
+
+    def set_buffer(self, seconds: int) -> None:
+        """Set the network buffer (1-30 s, default 3); applies from the next play."""
+        value = int(seconds)
+        if not 1 <= value <= 30:
+            raise ValueError("buffer must be between 1 and 30 seconds")
+        self._buffer_seconds = value
+
+    def get_buffer(self) -> int:
+        return self._buffer_seconds
 
     def toggle_mute(self) -> bool:
         self._muted = not self._muted

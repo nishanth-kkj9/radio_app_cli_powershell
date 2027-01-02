@@ -11,6 +11,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- `buffer <1-30>` sets VLC's network buffer in seconds (default 3) for
+  stuttering streams; it is saved in the session and used for the next play
+  and every reconnect.
 - A live now-playing bar is shown below the prompt while a station plays
   (`▶ Station · ♪ Track title · 0:42 · vol 70 · ● REC · ☾ sleep`), refreshed
   every second by polling VLC metadata.

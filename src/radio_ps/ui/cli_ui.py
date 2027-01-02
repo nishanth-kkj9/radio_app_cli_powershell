@@ -339,6 +339,12 @@ class RadioCLI:
                 log(f"Could not restore EQ preset {preset!r}: {e}", "warning")
         if session.get("muted"):
             self._player.toggle_mute()
+        buffer = session.get("buffer")
+        if isinstance(buffer, int) and 1 <= buffer <= 30:
+            try:
+                self._player.set_buffer(buffer)
+            except Exception as e:
+                log(f"Could not restore buffer {buffer}: {e}", "warning")
 
     def _resume_session(self) -> None:
         """Re-play the last station from session.json once the list is loaded.
@@ -394,6 +400,7 @@ class RadioCLI:
             eq_preset=preset,
             eq_custom=custom,
             muted=self._player.is_muted(),
+            buffer=self._player.get_buffer(),
         )
 
     def _on_playing(self, url: str) -> None:
@@ -967,6 +974,8 @@ class RadioCLI:
             self._cmd_volume(args)
         elif cmd == "m":
             self._cmd_mute()
+        elif cmd == "buffer":
+            self._cmd_buffer(args)
         elif cmd == "f" and args:
             self._cmd_fav(args)
         elif cmd == "f":
@@ -1143,6 +1152,27 @@ class RadioCLI:
         self._player.set_volume(vol)
         self._save_session()
         self._console.print(Text.assemble(("VOL ", "dim"), volume_bar(vol)))
+
+    def _cmd_buffer(self, args: list[str]) -> None:
+        if not args:
+            self._console.print(
+                f"[dim]Buffer: {self._player.get_buffer()} s[/dim] [dim]·[/dim] "
+                "[red]Usage: buffer <1-30>[/red]"
+            )
+            return
+        try:
+            seconds = int(args[0])
+        except ValueError:
+            self._console.print("[red]Usage: buffer <1-30>[/red]")
+            return
+        if not 1 <= seconds <= 30:
+            self._console.print("[red]Buffer must be between 1 and 30 seconds.[/red]")
+            return
+        self._player.set_buffer(seconds)
+        self._save_session()
+        self._console.print(
+            f"[green]Buffer: {seconds} s[/green] [dim](applies from the next play)[/dim]"
+        )
 
     def _cmd_mute(self) -> None:
         self._player.toggle_mute()
@@ -1497,6 +1527,7 @@ class RadioCLI:
                 [
                     ("v <0-100>", "Set volume"),
                     ("m", "Toggle mute"),
+                    ("buffer <1-30>", "Network buffer in seconds (applies on next play)"),
                     ("f", "Toggle favorite for current station"),
                     ("f <n>", "Toggle favorite for station by number"),
                     ("eq [preset]", "Show EQ / apply preset (partial ok)"),

@@ -288,6 +288,9 @@ def load_session() -> dict:
     muted = data.get("muted")
     if isinstance(muted, bool):
         session["muted"] = muted
+    buffer = data.get("buffer")
+    if isinstance(buffer, int) and not isinstance(buffer, bool) and 1 <= buffer <= 30:
+        session["buffer"] = buffer
     return session
 
 
@@ -298,6 +301,7 @@ def save_session(
     eq_preset: str = "None",
     eq_custom: list[float] | None = None,
     muted: bool = False,
+    buffer: int | None = None,
 ) -> bool:
     payload: dict = {"volume": volume, "last_station": last_station}
     if eq_preset and eq_preset != "None":
@@ -306,4 +310,6 @@ def save_session(
         payload["eq_custom"] = list(eq_custom)
     if muted:
         payload["muted"] = True
+    if buffer is not None and buffer != 3:
+        payload["buffer"] = int(buffer)
     return _atomic_write(session_file(), payload)

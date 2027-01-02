@@ -55,6 +55,7 @@ COMMANDS = [
     "page",
     "v",
     "m",
+    "buffer",
     "f",
     "eq",
     "record",

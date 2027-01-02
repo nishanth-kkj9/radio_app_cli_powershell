@@ -54,7 +54,7 @@ class _FakeMedia:
         self.options = list(args)
 
     def add_option(self, opt):
-        pass
+        self.options.append(opt)
 
     def get_meta(self, key):
         return self._meta.get(key)

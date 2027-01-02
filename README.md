@@ -160,6 +160,7 @@ app does not probe stream URLs itself.
 | --------------------- | --------------------------------------------- |
 | `v <0-100>`           | Set volume                                    |
 | `m`                   | Toggle mute                                   |
+| `buffer <1-30>`       | Network buffer seconds (next play)            |
 | `f <n>`               | Toggle favorite for station by number         |
 | `f`                   | Toggle favorite for the current station       |
 | `eq`                  | Show 10-band EQ panel                         |
