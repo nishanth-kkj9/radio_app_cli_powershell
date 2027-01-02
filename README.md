@@ -31,12 +31,12 @@ A Windows-native internet radio player designed for PowerShell and Windows Termi
 
 ## Requirements
 
-| Requirement                                 | Version    | Notes                                              |
-| ------------------------------------------- | ---------- | -------------------------------------------------- |
-| Windows                                     | Supported  | The project is intentionally Windows-focused       |
-| [Python](https://www.python.org/downloads/) | 3.11+      | 64-bit Python is recommended when using 64-bit VLC |
-| [VLC](https://www.videolan.org/vlc/)        | 3.x 64-bit | `libvlc.dll` must match Python bitness             |
-| Windows Terminal                            | Recommended | Best support for Unicode artwork and truecolor    |
+| Requirement                                 | Version     | Notes                                              |
+| ------------------------------------------- | ----------- | -------------------------------------------------- |
+| Windows                                     | Supported   | The project is intentionally Windows-focused       |
+| [Python](https://www.python.org/downloads/) | 3.11+       | 64-bit Python is recommended when using 64-bit VLC |
+| [VLC](https://www.videolan.org/vlc/)        | 3.x 64-bit  | `libvlc.dll` must match Python bitness             |
+| Windows Terminal                            | Recommended | Best support for Unicode artwork and truecolor     |
 
 Runtime dependencies are declared in `pyproject.toml` and pinned in
 `requirements.txt`. Development dependencies (`pytest`, `pytest-cov`, `ruff`)
@@ -120,38 +120,38 @@ app does not probe stream URLs itself.
 
 ### Playback
 
-| Command                     | Action                                                    |
-| --------------------------- | --------------------------------------------------------- |
-| `<number>` or `p <n>`       | Play station by list number (numbers are global per page) |
-| `p`                         | Replay the current/last selected station                  |
-| `stop`                      | Stop playback (also ends an active recording)             |
-| `pause` / `pp`              | Pause / resume playback                                   |
-| `n` / `next`                | Next station                                              |
-| `b` / `prev`                | Previous station                                          |
-| `r` / `rand`                | Play a random station from the current list               |
+| Command                     | Action                                                      |
+| --------------------------- | ----------------------------------------------------------- |
+| `<number>` or `p <n>`       | Play station by list number (numbers are global per page)   |
+| `p`                         | Replay the current/last selected station                    |
+| `stop`                      | Stop playback (also ends an active recording)               |
+| `pause` / `pp`              | Pause / resume playback                                     |
+| `n` / `next`                | Next station                                                |
+| `b` / `prev`                | Previous station                                            |
+| `r` / `rand`                | Play a random station from the current list                 |
 | `lucky [tag]`               | Play a random station by tag (retries up to 3 failed picks) |
-| `now`                       | Show the Now Playing panel (station, track, state)        |
-| `info`                      | Show station details (URL, country, tags, bitrate, codec) |
-| `like`                      | Save the current track title to history                  |
-| `copy`                      | Copy the current track title to the clipboard             |
-| `history [N]`               | Show the last N heard track titles (default 10)           |
-| `add <url> [name]`          | Add your own station to the current list                  |
-| `export [file]`             | Write the current list to an M3U in the data directory    |
-| `import <path\|url>`        | Import an M3U file or https playlist (512 KB limit)       |
+| `now`                       | Show the Now Playing panel (station, track, state)          |
+| `info`                      | Show station details (URL, country, tags, bitrate, codec)   |
+| `like`                      | Save the current track title to history                     |
+| `copy`                      | Copy the current track title to the clipboard               |
+| `history [N]`               | Show the last N heard track titles (default 10)             |
+| `add <url> [name]`          | Add your own station to the current list                    |
+| `export [file]`             | Write the current list to an M3U in the data directory      |
+| `import <path\|url>`        | Import an M3U file or https playlist (512 KB limit)         |
 | `block [n]` / `unblock <n>` | Hide / restore a station (hidden from lists, search, lucky) |
-| `blocked`                   | List blocked stations                                     |
+| `blocked`                   | List blocked stations                                       |
 
 ### Browse
 
-| Command         | Action                                                          |
-| --------------- | --------------------------------------------------------------- |
+| Command         | Action                                                                |
+| --------------- | --------------------------------------------------------------------- |
 | `s <query>`     | Search Radio Browser (`country:IN`, `lang:hindi`, `tag:news` filters) |
-| `cat`           | List categories                                                 |
-| `cat <name\|#>` | Switch category by name or number                               |
-| `ls`            | Redraw station list                                             |
-| `]` / `[`       | Next / previous page (20 per page)                              |
-| `page <n>`      | Jump to page `n`                                                |
-| `sort <key>`    | Sort by `name`, `bitrate`, `votes`, or `country`                |
+| `cat`           | List categories                                                       |
+| `cat <name\|#>` | Switch category by name or number                                     |
+| `ls`            | Redraw station list                                                   |
+| `]` / `[`       | Next / previous page (20 per page)                                    |
+| `page <n>`      | Jump to page `n`                                                      |
+| `sort <key>`    | Sort by `name`, `bitrate`, `votes`, or `country`                      |
 
 Lists are paged at 20 stations per page (caption: `Page 1/3 · 55 stations · jazz`);
 station numbers stay global, so `p 55` works from any page. Searches fetch up to
@@ -159,43 +159,43 @@ station numbers stay global, so `p 55` works from any page. Searches fetch up to
 
 ### Audio and favorites
 
-| Command                   | Action                                                    |
-| ------------------------- | --------------------------------------------------------- |
-| `v <0-100>`               | Set volume                                                |
-| `v save` / `v clear`      | Save / clear volume for the current favorite              |
-| `m`                       | Toggle mute                                               |
-| `buffer <1-30>`           | Network buffer in seconds (default 3; next play)          |
-| `devices` / `device <n>`  | List / select the audio output device (`device default`)  |
-| `f`                       | Toggle favorite for the current station                   |
-| `f <n>`                   | Toggle favorite for station by number                     |
-| `fav refresh`             | Update favorite URLs by station ID; mark gone stations    |
-| `fav move <from> <to>`    | Reorder favorites                                         |
-| `undo`                    | Restore the last removed/moved favorite                   |
-| `eq`                      | Show the 10-band EQ panel                                 |
-| `eq presets`              | List available presets                                    |
-| `eq <name>`               | Apply a preset — unique partial names work (`eq bass`)    |
-| `eq custom <b0…b9>`       | Set ten custom bands in `-20..+20 dB` (out-of-range values are rejected) |
-| `sleep <min>`             | Sleep timer in minutes (fades out over the last 10 s)     |
-| `sleep <HH:MM>`           | Stop at a clock time (tomorrow if already passed)         |
-| `sleep off`               | Cancel the sleep timer                                    |
-| `sleep`                   | Show the time left on the sleep timer                     |
+| Command                  | Action                                                                   |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `v <0-100>`              | Set volume                                                               |
+| `v save` / `v clear`     | Save / clear volume for the current favorite                             |
+| `m`                      | Toggle mute                                                              |
+| `buffer <1-30>`          | Network buffer in seconds (default 3; next play)                         |
+| `devices` / `device <n>` | List / select the audio output device (`device default`)                 |
+| `f`                      | Toggle favorite for the current station                                  |
+| `f <n>`                  | Toggle favorite for station by number                                    |
+| `fav refresh`            | Update favorite URLs by station ID; mark gone stations                   |
+| `fav move <from> <to>`   | Reorder favorites                                                        |
+| `undo`                   | Restore the last removed/moved favorite                                  |
+| `eq`                     | Show the 10-band EQ panel                                                |
+| `eq presets`             | List available presets                                                   |
+| `eq <name>`              | Apply a preset — unique partial names work (`eq bass`)                   |
+| `eq custom <b0…b9>`      | Set ten custom bands in `-20..+20 dB` (out-of-range values are rejected) |
+| `sleep <min>`            | Sleep timer in minutes (fades out over the last 10 s)                    |
+| `sleep <HH:MM>`          | Stop at a clock time (tomorrow if already passed)                        |
+| `sleep off`              | Cancel the sleep timer                                                   |
+| `sleep`                  | Show the time left on the sleep timer                                    |
 
 ### Recording and system
 
-| Command                   | Action                                                    |
-| ------------------------- | --------------------------------------------------------- |
-| `record [name]`           | Record the current stream to MP3                          |
-| `record [name] for <min>` | Timed recording; stops itself, playback continues         |
-| `stoprec`                 | Stop recording and show the saved path                    |
-| `vlcinfo`                 | Show the loaded libVLC version                            |
-| `datadir`                 | Show the application data directory                       |
-| `log [N]`                 | Print the last N log lines (default 30)                   |
-| `preload_status`          | Show background category preload status                   |
-| `refresh`                 | Force-refresh all category caches                         |
-| `clean` / `cls` / `clear` | Clear the terminal and redraw                             |
-| `h`                       | Show the complete in-app help                             |
-| `q` / `quit` / `exit`     | Quit and save session state                               |
-| Ctrl+C                    | Cancel a running command (at an empty prompt: quit)       |
+| Command                   | Action                                              |
+| ------------------------- | --------------------------------------------------- |
+| `record [name]`           | Record the current stream to MP3                    |
+| `record [name] for <min>` | Timed recording; stops itself, playback continues   |
+| `stoprec`                 | Stop recording and show the saved path              |
+| `vlcinfo`                 | Show the loaded libVLC version                      |
+| `datadir`                 | Show the application data directory                 |
+| `log [N]`                 | Print the last N log lines (default 30)             |
+| `preload_status`          | Show background category preload status             |
+| `refresh`                 | Force-refresh all category caches                   |
+| `clean` / `cls` / `clear` | Clear the terminal and redraw                       |
+| `h`                       | Show the complete in-app help                       |
+| `q` / `quit` / `exit`     | Quit and save session state                         |
+| Ctrl+C                    | Cancel a running command (at an empty prompt: quit) |
 
 For the authoritative command behavior, see [`docs/COMMANDS.md`](docs/COMMANDS.md).
 
@@ -238,12 +238,12 @@ $env:RADIO_PS_ART = "half"
 
 ## Configuration
 
-| Variable            | Default                                            | Purpose                                                                                          |
-| ------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `RADIO_PS_DATA_DIR` | `%APPDATA%\PowerShellRadioPro`                     | Data/cache directory override                                                                    |
-| `RADIO_PS_ART`      | auto (sextant in Windows Terminal, half elsewhere) | Artwork mode: `sixel` renders true bitmaps (Windows Terminal 1.22+), `half` for legacy terminals |
-| `RADIO_PS_NO_CLICKS` | unset                                             | Set to `1` to stop reporting play clicks to Radio Browser                                        |
-| `NO_COLOR`          | unset                                              | Disables colour; block art becomes a text monogram and sixel is skipped                          |
+| Variable             | Default                                            | Purpose                                                                                          |
+| -------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `RADIO_PS_DATA_DIR`  | `%APPDATA%\PowerShellRadioPro`                     | Data/cache directory override                                                                    |
+| `RADIO_PS_ART`       | auto (sextant in Windows Terminal, half elsewhere) | Artwork mode: `sixel` renders true bitmaps (Windows Terminal 1.22+), `half` for legacy terminals |
+| `RADIO_PS_NO_CLICKS` | unset                                              | Set to `1` to stop reporting play clicks to Radio Browser                                        |
+| `NO_COLOR`           | unset                                              | Disables colour; block art becomes a text monogram and sixel is skipped                          |
 
 See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for terminal behavior and
 environment-variable details.
@@ -252,18 +252,18 @@ environment-variable details.
 
 By default, application data is stored under `%APPDATA%\PowerShellRadioPro\`:
 
-| File                  | Contents                                                                |
-| --------------------- | ----------------------------------------------------------------------- |
-| `favorites.json`      | Saved favorite stations (with optional per-station volume)              |
-| `recent.json`         | Recently played (up to 20)                                              |
-| `history.json`        | Track titles heard at the prompt (up to 200)                            |
-| `blocked.json`        | Blocked stations (uuid or URL)                                          |
-| `session.json`        | Volume, last station, EQ preset/custom bands, mute, buffer, device      |
-| `history.txt`         | Prompt input history (prompt_toolkit)                                   |
-| `cache\stations.json` | Persisted category caches (survive restarts)                            |
-| `recordings\`         | Stream recordings (transcoded to MP3)                                   |
-| `cache\logos\`        | Downloaded station logos                                                |
-| `radio_log.txt`       | Rotating log (2 MB × 3 backups)                                         |
+| File                  | Contents                                                           |
+| --------------------- | ------------------------------------------------------------------ |
+| `favorites.json`      | Saved favorite stations (with optional per-station volume)         |
+| `recent.json`         | Recently played (up to 20)                                         |
+| `history.json`        | Track titles heard at the prompt (up to 200)                       |
+| `blocked.json`        | Blocked stations (uuid or URL)                                     |
+| `session.json`        | Volume, last station, EQ preset/custom bands, mute, buffer, device |
+| `history.txt`         | Prompt input history (prompt_toolkit)                              |
+| `cache\stations.json` | Persisted category caches (survive restarts)                       |
+| `recordings\`         | Stream recordings (transcoded to MP3)                              |
+| `cache\logos\`        | Downloaded station logos                                           |
+| `radio_log.txt`       | Rotating log (2 MB × 3 backups)                                    |
 
 JSON files keep a `.bak` backup on each save. Corrupt files restore from `.bak`
 automatically and show a one-time warning at startup. Set `RADIO_PS_DATA_DIR`
@@ -371,17 +371,18 @@ pytest, import check) and a **vlc-smoke** job that installs 64-bit VLC and runs
 
 ## Documentation
 
-| Document                                             | Purpose                                            |
-| ---------------------------------------------------- | -------------------------------------------------- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)       | Components, data flow, concurrency, and lifecycle  |
-| [`docs/COMMANDS.md`](docs/COMMANDS.md)               | Detailed CLI command reference                     |
-| [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)     | Environment variables, paths, and runtime settings |
-| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)         | Development workflow, tests, linting, and CI       |
-| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Common installation/runtime problems               |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md)                 | Contribution workflow and coding standards         |
-| [`SECURITY.md`](SECURITY.md)                         | Security model and vulnerability reporting         |
-| [`SUPPORT.md`](SUPPORT.md)                           | Getting help and reporting problems                |
-| [`CHANGELOG.md`](CHANGELOG.md)                       | User-visible project history                       |
+| Document                                             | Purpose                                             |
+| ---------------------------------------------------- | --------------------------------------------------- |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)       | Components, data flow, concurrency, and lifecycle   |
+| [`docs/COMMANDS.md`](docs/COMMANDS.md)               | Detailed CLI command reference                      |
+| [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)     | Environment variables, paths, and runtime settings  |
+| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)         | Development workflow, tests, linting, and CI        |
+| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Common installation/runtime problems                |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md)                 | Contribution workflow and coding standards          |
+| [`SECURITY.md`](SECURITY.md)                         | Security model and vulnerability reporting          |
+| [`SUPPORT.md`](SUPPORT.md)                           | Getting help and reporting problems                 |
+| [`docs/SPIKES.md`](docs/SPIKES.md)                   | Stage 4 research spike answers (pros/cons, no code) |
+| [`CHANGELOG.md`](CHANGELOG.md)                       | User-visible project history                        |
 
 ## License
 
