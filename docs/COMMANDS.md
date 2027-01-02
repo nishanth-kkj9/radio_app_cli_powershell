@@ -36,6 +36,9 @@ is running are not logged. Consecutive duplicates are skipped.
 | `]` | Next page of the station list |
 | `[` | Previous page of the station list |
 | `page <n>` | Jump to page `n` |
+| `add <url> [name]` | Add your own station to the current list (`http`/`https`/`rtsp`/`rtmp`/`mms` only) |
+| `export [filename]` | Write the current list to an M3U file in the data directory (default `stations.m3u`) |
+| `import <path\|https-url>` | Import an M3U playlist from a file or https URL (512 KB limit); merges by URL |
 | `sort name` | Alphabetical station sort |
 | `sort bitrate` | Sort by bitrate |
 | `sort votes` | Sort by vote count |

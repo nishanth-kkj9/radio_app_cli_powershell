@@ -138,6 +138,9 @@ app does not probe stream URLs itself.
 | `like`                | Save the current track title to history          |
 | `copy`                | Copy the current track title to the clipboard    |
 | `history [N]`         | Show the last N heard track titles               |
+| `add <url> [name]`    | Add your own station                             |
+| `export [file]`       | Write list to M3U in the data directory          |
+| `import <path\|url>`  | Import an M3U file or https playlist             |
 
 ### Browse
 

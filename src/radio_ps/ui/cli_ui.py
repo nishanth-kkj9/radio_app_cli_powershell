@@ -17,6 +17,9 @@ import subprocess
 import sys
 import time
 from typing import Callable
+from urllib.parse import urlparse
+
+import requests
 import threading
 import random as _random
 import datetime
@@ -40,7 +43,7 @@ from rich import box
 from radio_ps import __version__
 from radio_ps.core.config import CATEGORIES
 from radio_ps.core.player import RadioPlayer
-from radio_ps.core.api import register_click, search_stations
+from radio_ps.core.api import is_safe_url, register_click, search_stations
 from radio_ps.services.station_service import (
     fetch_category,
     preload_categories,
@@ -62,6 +65,7 @@ from radio_ps.utils.storage import (
     get_data_dir,
 )
 from radio_ps.utils.logger import log, get_log_path
+from radio_ps.utils.m3u import dump_m3u, parse_m3u
 from radio_ps.utils import paths
 from radio_ps.ui.art import render_logo, render_sixel, volume_bar, art_mode
 
@@ -72,6 +76,7 @@ _SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"
 _MAX_MARQUEE = 60
 PAGE_SIZE = 20
 _SEARCH_LIMIT = 100
+_M3U_MAX_BYTES = 512 * 1024
 _APP_NAME = "PowerShell Radio Pro"
 _APP_VER = __version__  # single source of truth: radio_ps.__init__
 _NO_STATIONS_MSG = "[yellow]No stations loaded[/yellow] [dim]— try 'cat top' or 'ls'[/dim]"
@@ -268,6 +273,9 @@ _COMMAND_NAMES = (
     "history",
     "like",
     "copy",
+    "add",
+    "export",
+    "import",
     "record",
     "stoprec",
     "stop",
@@ -1040,6 +1048,101 @@ class RadioCLI:
         meta = self._player.get_current_metadata()
         return _display_title(meta.get("title") or "", url)
 
+    def _cmd_add(self, args: list[str]) -> None:
+        if not args:
+            self._console.print("[red]Usage: add <url> [name][/red]")
+            return
+        url = args[0].strip()
+        if not is_safe_url(url):
+            self._console.print(
+                f"[red]Unsafe URL scheme[/red] [dim]Use http/https/rtsp/rtmp/mms: {_esc(url)}[/dim]"
+            )
+            return
+        name = " ".join(args[1:]).strip() or urlparse(url).hostname or url
+        station = {"name": _strip_controls(name), "url": url}
+        self._stations = [s for s in self._stations if s.get("url") != url]
+        self._stations.append(station)
+        self._page = 0
+        self._console.print(f"[green]Added: {_esc(station['name'])}[/green]")
+        self._list_stations()
+
+    def _cmd_export(self, args: list[str]) -> None:
+        if not self._stations:
+            self._console.print(_NO_STATIONS_MSG)
+            return
+        raw_name = " ".join(args).strip() if args else "stations"
+        name = os.path.basename(raw_name)
+        if not name.lower().endswith(".m3u") and not name.lower().endswith(".m3u8"):
+            name += ".m3u"
+        name = "".join(ch for ch in name if ch in "_.-" or unicodedata.category(ch)[0] in "LMN")
+        if not name or name in (".", ".."):
+            self._console.print("[red]Invalid file name[/red] [dim]Usage: export [filename][/dim]")
+            return
+        path = os.path.join(get_data_dir(), name)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(dump_m3u(self._stations))
+        except OSError as e:
+            self._console.print(f"[red]Export failed: {_esc(e)}[/red]")
+            return
+        self._console.print(
+            f"[green]Exported {len(self._stations)} stations → {_esc(path)}[/green]"
+        )
+
+    def _cmd_import(self, args: list[str]) -> None:
+        if not args:
+            self._console.print("[red]Usage: import <path|https-url>[/red]")
+            return
+        source = " ".join(args).strip()
+        if source.lower().startswith(("http://", "https://")):
+            if not is_safe_url(source):
+                self._console.print("[red]Unsafe URL[/red]")
+                return
+            try:
+                with requests.get(source, timeout=8, stream=True) as r:
+                    r.raise_for_status()
+                    chunks = []
+                    size = 0
+                    for chunk in r.iter_content(chunk_size=8192):
+                        if not chunk:
+                            continue
+                        chunks.append(chunk)
+                        size += len(chunk)
+                        if size > _M3U_MAX_BYTES:
+                            self._console.print(
+                                "[red]Playlist too large[/red] [dim](limit 512 KB)[/dim]"
+                            )
+                            return
+                    text = b"".join(chunks).decode("utf-8", errors="replace")
+            except Exception as e:
+                self._console.print(f"[red]Import failed: {_esc(e)}[/red]")
+                return
+        else:
+            try:
+                with open(source, "r", encoding="utf-8", errors="replace") as f:
+                    text = f.read(_M3U_MAX_BYTES + 1)
+            except OSError as e:
+                self._console.print(f"[red]Import failed: {_esc(e)}[/red]")
+                return
+            if len(text.encode("utf-8", errors="ignore")) > _M3U_MAX_BYTES:
+                self._console.print("[red]Playlist too large[/red] [dim](limit 512 KB)[/dim]")
+                return
+        stations = parse_m3u(text)
+        if not stations:
+            self._console.print("[yellow]No playable stations found in that playlist[/yellow]")
+            return
+        existing = {s.get("url") for s in self._stations}
+        added = [s for s in stations if s["url"] not in existing]
+        self._stations = list(self._stations) + added
+        self._page = 0
+        self._category = "import"
+        self._sync_current()
+        self._console.print(
+            f"[green]Imported {len(added)} station{'s' if len(added) != 1 else ''}[/green]"
+        )
+        self._list_stations()
+
     def _cmd_history(self, args: list[str]) -> None:
         if not self._history_loaded:
             self._history = load_history()
@@ -1226,6 +1329,12 @@ class RadioCLI:
             self._cmd_eq(args)
         elif cmd == "eq":
             self._show_eq()
+        elif cmd == "add":
+            self._cmd_add(args)
+        elif cmd == "export":
+            self._cmd_export(args)
+        elif cmd == "import":
+            self._cmd_import(args)
         elif cmd == "history":
             self._cmd_history(args)
         elif cmd == "like":
@@ -1767,6 +1876,9 @@ class RadioCLI:
                     ("like", "Save the current track title to history"),
                     ("copy", "Copy the current track title to the clipboard"),
                     ("history [N]", "Show the last N heard track titles"),
+                    ("add <url> [name]", "Add a station of your own to the list"),
+                    ("export [file]", "Write the current list to an M3U file in the data dir"),
+                    ("import <path|url>", "Import an M3U file or https playlist URL"),
                 ],
             ),
             (

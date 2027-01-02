@@ -1750,6 +1750,96 @@ def test_copy_off_windows_is_a_noop(monkeypatch):
     assert ui_mod._copy_to_clipboard("hello") is False
 
 
+def test_add_station_to_current_list(cli):
+    c = _capture(cli)
+    cli._dispatch("add http://mine.example/stream My Station")
+    assert any(s["url"] == "http://mine.example/stream" for s in cli._stations)
+    assert cli._stations[-1]["name"] == "My Station"
+    assert "Added" in _plain(c.file.getvalue())
+
+
+def test_add_rejects_unsafe_url_and_bad_usage(cli):
+    c = _capture(cli)
+    cli._dispatch("add javascript:alert(1)")
+    assert "Unsafe" in _plain(c.file.getvalue()) or "unsafe" in _plain(c.file.getvalue())
+    c = _capture(cli)
+    cli._dispatch("add")
+    assert "Usage: add" in _plain(c.file.getvalue())
+
+
+def test_export_and_import_m3u_round_trip(cli, data_dir, tmp_path):
+    from radio_ps.utils.m3u import parse_m3u
+
+    cli._stations = [
+        {"name": "Jazz FM", "url": "https://jazz.example/stream"},
+        {"name": "City", "url": "http://city.example/live"},
+    ]
+    c = _capture(cli)
+    cli._dispatch("export")
+    out_path = data_dir / "stations.m3u"
+    assert out_path.exists()
+    parsed = parse_m3u(out_path.read_text(encoding="utf-8"))
+    assert [s["url"] for s in parsed] == [
+        "https://jazz.example/stream",
+        "http://city.example/live",
+    ]
+    assert "stations.m3u" in _plain(c.file.getvalue())
+
+    # Export with an explicit name (written into the data dir).
+    cli._dispatch("export my_list")
+    assert (data_dir / "my_list.m3u").exists()
+
+    other = tmp_path / "other.m3u"
+    other.write_text(
+        "#EXTM3U\n#EXTINF:-1,New FM\nhttps://new.example/s\n#EXTINF:-1,Dup\n"
+        "https://jazz.example/stream\n",
+        encoding="utf-8",
+    )
+    cli._stations = []
+    c = _capture(cli)
+    cli._dispatch(f"import {other}")
+    assert [s["url"] for s in cli._stations] == [
+        "https://new.example/s",
+        "https://jazz.example/stream",
+    ]
+    assert "Imported" in _plain(c.file.getvalue())
+
+
+def test_import_from_https_url_with_size_limit(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    payload = b"#EXTM3U\n#EXTINF:-1,Web FM\nhttps://web.example/s\n"
+
+    class Resp:
+        status_code = 200
+
+        def __init__(self, body):
+            self._body = body
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, chunk_size=8192):
+            yield self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    monkeypatch.setattr(ui_mod.requests, "get", lambda *a, **k: Resp(payload))
+    cli._stations = []
+    c = _capture(cli)
+    cli._dispatch("import https://lists.example/list.m3u")
+    assert [s["url"] for s in cli._stations] == ["https://web.example/s"]
+
+    monkeypatch.setattr(ui_mod.requests, "get", lambda *a, **k: Resp(b"x" * (512 * 1024 + 1)))
+    c = _capture(cli)
+    cli._dispatch("import https://lists.example/big.m3u")
+    assert "too large" in _plain(c.file.getvalue()).lower()
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

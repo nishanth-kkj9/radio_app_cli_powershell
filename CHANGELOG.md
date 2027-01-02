@@ -11,6 +11,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Add your own stations with `add <url> [name]`; `export [filename]` writes the
+  current list to an M3U in the data directory and `import <path|https-url>`
+  loads an M3U file or https playlist (512 KB limit, same URL safety check),
+  merging by URL. Unsafe schemes are dropped.
 - Track history: `history [N]` lists song titles heard so far, `like` saves
   the current title and `copy` puts it on the clipboard (UTF-16 via `clip.exe`
   so Indic text survives). Titles are recorded while the app sits at the
