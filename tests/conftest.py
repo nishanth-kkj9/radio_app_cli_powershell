@@ -36,8 +36,16 @@ class _FakeEventType:
 
 
 class _FakeEventManager:
-    def event_attach(self, *args):
-        pass
+    def __init__(self):
+        self.handlers = {}
+
+    def event_attach(self, event_type, callback):
+        self.handlers[event_type] = callback
+
+    def fire(self, event_type):
+        cb = self.handlers.get(event_type)
+        if cb is not None:
+            cb(None)
 
 
 class _FakeMedia:
@@ -58,15 +66,19 @@ class _FakeMediaPlayer:
         self.eq = None
         self.volume = -1
         self.state = _FakeState.NothingSpecial
+        self._events = _FakeEventManager()
+        self.fire_playing = True
 
     def event_manager(self):
-        return _FakeEventManager()
+        return self._events
 
     def set_media(self, media):
         self.media = media
 
     def play(self):
         self.state = _FakeState.Playing
+        if self.fire_playing:
+            self._events.fire(_FakeEventType.MediaPlayerPlaying)
         return 0
 
     def stop(self):

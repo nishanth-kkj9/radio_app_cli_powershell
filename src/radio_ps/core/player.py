@@ -129,8 +129,13 @@ class RadioPlayer:
       shutdown()
     """
 
-    def __init__(self, on_permanent_failure: Optional[Callable[[str], None]] = None):
+    def __init__(
+        self,
+        on_permanent_failure: Optional[Callable[[str], None]] = None,
+        on_playing: Optional[Callable[[str], None]] = None,
+    ):
         self._on_failure = on_permanent_failure
+        self._on_playing_cb = on_playing
         self._volume = 70
         self._muted = False
         self.equalizer = Equalizer()
@@ -207,6 +212,14 @@ class RadioPlayer:
             log(f"Stream recovered after {self._reconnect_count} attempt(s)", "info")
         self._reconnect_count = 0
         self.reconnecting = False
+        # Runs on a VLC thread: the callback must not call libvlc.
+        if self._on_playing_cb:
+            url = self._current_url
+            if url:
+                try:
+                    self._on_playing_cb(url)
+                except Exception as e:
+                    log(f"on_playing callback error: {e}", "debug")
 
     def _on_vlc_buffering(self, event):
         log("VLC: buffering…", "debug")

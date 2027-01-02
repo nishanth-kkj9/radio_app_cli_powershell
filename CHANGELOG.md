@@ -26,6 +26,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- A station is added to "recent" and saved as the session's last station only
+  after VLC confirms playback. Dead stations and a station that was abandoned
+  before it started are no longer remembered; stale `Playing` events from the
+  previous stream are ignored.
 - If the stream fails permanently while recording, the recorder is stopped and
   the recording state is cleared, so playback can be started again (before,
   `p <n>` was refused as if a recording were still running). A recorder in a

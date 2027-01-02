@@ -583,6 +583,7 @@ def test_reconnect_uses_attempt_delay(cli, monkeypatch):
     import radio_ps.core.player as player_mod
 
     player = cli._player
+    player._player.fire_playing = False  # test reconnect bookkeeping, not confirmations
     player.play("http://a.example/stream")
     delays = []
     monkeypatch.setattr(player_mod, "RECONNECT_DELAYS", [0.01, 0.02])
@@ -1086,6 +1087,37 @@ def test_run_no_resume_skips_last_station(cli):
     _capture(cli)
     cli.run("top", resume=False)
     assert cli._player.get_current_url() is None
+
+
+def test_unconfirmed_station_not_saved_to_recent_or_session(cli):
+    """B6: a station the player never confirmed playing must not be remembered."""
+    from radio_ps.utils.storage import load_recent, load_session
+
+    cli._stations = [{"name": "Dead FM", "url": "http://dead.example/stream"}]
+
+    # Make the player accept play() but never emit MediaPlayerPlaying.
+    cli._player.play = lambda url: True
+    cli._dispatch("p 1")
+    assert load_recent() == []
+    assert load_session().get("last_station") is None
+    cli._shutdown()
+    assert load_recent() == []
+    assert load_session().get("last_station") is None
+
+
+def test_playing_event_for_older_url_is_ignored(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [
+        {"name": "A", "url": "http://a.example/stream"},
+        {"name": "B", "url": "http://b.example/stream"},
+    ]
+    cli._dispatch("p 1")
+    cli._dispatch("p 2")
+    # A stale Playing event for the previous station must not win over B.
+    cli._on_playing("http://a.example/stream")
+    assert load_session()["last_station"]["url"] == "http://b.example/stream"
+    assert cli._recent[0]["url"] == "http://b.example/stream"
 
 
 def test_sleep_restart_reports_restarted(cli, monkeypatch):

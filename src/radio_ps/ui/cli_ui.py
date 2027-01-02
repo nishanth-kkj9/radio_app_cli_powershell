@@ -212,6 +212,7 @@ class RadioCLI:
         self._current: int | None = 0
         self._last_url: str | None = None
         self._last_station: dict | None = None
+        self._confirmed_station: dict | None = None
         self._category = "top"
         self._favorites: list[dict] = []
         self._recent: list[dict] = []
@@ -241,10 +242,14 @@ class RadioCLI:
     # ── Init ────────────────────────────────────────────────────────────────────
 
     def _init_player(self) -> None:
-        self._player = RadioPlayer(on_permanent_failure=self._on_permanent_failure)
+        self._player = RadioPlayer(
+            on_permanent_failure=self._on_permanent_failure,
+            on_playing=self._on_playing,
+        )
         session = load_session()
         vol = session.get("volume", 70)
         self._player.set_volume(vol)
+        self._confirmed_station = session.get("last_station")
         log("Player initialized", "info")
 
     def _resume_session(self) -> None:
@@ -270,6 +275,7 @@ class RadioCLI:
             idx = 0
         self._current = idx
         self._last_url = url
+        prev_station = self._last_station
         self._last_station = last
         if self._player.play(url):
             self._start_time = time.time()
@@ -278,6 +284,7 @@ class RadioCLI:
                 f"[green]Resumed: {_esc(name)}[/green]  [dim](type 'stop' to stop)[/dim]"
             )
         else:
+            self._last_station = prev_station
             log(f"Could not resume last station: {url}", "warning")
 
     def _load_data(self) -> None:
@@ -287,7 +294,21 @@ class RadioCLI:
 
     def _save_session(self) -> None:
         if self._player:
-            save_session(self._player.get_volume(), self._last_station)
+            save_session(self._player.get_volume(), self._confirmed_station)
+
+    def _on_playing(self, url: str) -> None:
+        """Playback confirmed by VLC (called on a VLC thread — no libvlc here).
+
+        Only a confirmation for the station currently selected counts, so a
+        stale event for the previous stream is ignored. Recent/session are
+        written once the stream really started, not when play was requested.
+        """
+        station = self._last_station
+        if not station or station.get("url") != url:
+            return
+        self._confirmed_station = station
+        self._add_recent(station)
+        self._save_session()
 
     def _show_data_warnings(self) -> None:
         for warning in pop_recovery_warnings():
@@ -543,17 +564,17 @@ class RadioCLI:
             )
             return
         s = self._stations[index]
+        prev_station = self._last_station
+        self._last_station = s
         if self._player.play(s["url"]):
             self._current = index
             self._last_url = s["url"]
-            self._last_station = s
-            self._add_recent(s)
-            self._save_session()
             self._start_time = time.time()
             self._sep()
             self._show_now_playing(s)
             self._sep()
         else:
+            self._last_station = prev_station
             self._console.print(
                 f"[red]Could not play '{_esc(s.get('name') or s.get('url', ''))}'[/red] "
                 "[dim]Try another station or run 'refresh'.[/dim]"
