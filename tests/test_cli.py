@@ -2189,6 +2189,22 @@ def test_play_once_without_duration_waits_until_interrupted(cli, monkeypatch):
     assert cli._player.get_current_url() is None
 
 
+def test_keep_awake_follows_playback_state(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    calls = []
+    monkeypatch.setattr(ui_mod, "keep_awake", lambda on: calls.append(on))
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    assert calls[-1] is True  # playing confirmed
+    cli._dispatch("pause")
+    assert calls[-1] is False  # paused
+    cli._dispatch("pause")
+    assert calls[-1] is True  # resumed
+    cli._dispatch("stop")
+    assert calls[-1] is False
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

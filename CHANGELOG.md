@@ -11,6 +11,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- The PC is kept awake while a station is playing (Windows
+  `SetThreadExecutionState` from one dedicated worker thread); released on
+  pause, stop, permanent failure and exit.
 - Timed recordings: `record [name] for <minutes>` stops the recording
 automatically while playback continues. `radio --play "<search>"
 [--duration <minutes>]` plays the first match and exits after the duration (or

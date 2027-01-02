@@ -68,6 +68,7 @@ from radio_ps.utils.storage import (
 )
 from radio_ps.utils.logger import log, get_log_path
 from radio_ps.utils.m3u import dump_m3u, parse_m3u
+from radio_ps.utils.power import keep_awake, shutdown_keep_awake
 from radio_ps.utils import paths
 from radio_ps.ui.art import render_logo, render_sixel, volume_bar, art_mode
 
@@ -577,6 +578,7 @@ class RadioCLI:
         if not station or station.get("url") != url:
             return
         self._confirmed_station = station
+        keep_awake(True)
         self._add_recent(station)
         self._save_session()
         # Report the play once per user-initiated play (reconnects also emit
@@ -1396,8 +1398,10 @@ class RadioCLI:
             self._recording_timer = None
             if self._recording:
                 self._end_recording()
+            keep_awake(False)
             self._player.stop()
             self._player.shutdown()
+            shutdown_keep_awake()
 
     def _cmd_loop(self) -> None:
         if self._reader is None:
@@ -1522,6 +1526,7 @@ class RadioCLI:
             self._cmd_stop_rec()
         elif cmd in ("stop", "stopplay"):
             self._player.stop()
+            keep_awake(False)
             self._start_time = None
             self._paused_at = None
             if self._recording:
@@ -1738,11 +1743,13 @@ class RadioCLI:
             )
         elif result:
             self._paused_at = time.time()
+            keep_awake(False)
             self._console.print("[yellow]⏸ Paused — 'pause' to resume[/yellow]")
         else:
             if self._paused_at is not None and self._start_time is not None:
                 self._start_time += time.time() - self._paused_at
             self._paused_at = None
+            keep_awake(True)
             self._console.print("[green]▶ Resumed[/green]")
 
     def _cmd_fav(self, args: list[str]) -> None:
@@ -2365,6 +2372,7 @@ class RadioCLI:
         self._console.print()
 
     def _on_permanent_failure(self, url: str) -> None:
+        keep_awake(False)
         self._console.print(
             f"[red]Failed permanently: {_esc(url)}[/red] "
             "[dim]Try another station or run 'refresh'.[/dim]"
@@ -2380,7 +2388,9 @@ class RadioCLI:
 
     def _shutdown(self) -> None:
         stop_refresh_timer()
+        keep_awake(False)
         self._cancel_sleep()
+        shutdown_keep_awake()
         if self._player:
             self._save_session()
             self._player.shutdown()
