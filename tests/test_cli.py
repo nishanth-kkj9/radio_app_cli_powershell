@@ -1245,6 +1245,77 @@ def test_click_registration_runs_in_background(cli, monkeypatch):
     assert seen_threads[0] is not threading.main_thread()
 
 
+def test_paging_lists_20_per_page_with_global_numbers(cli):
+    """B11: 55 stations -> 3 pages, numbers stay global."""
+    cli._stations = [
+        {"name": f"Station {i:02d}", "url": f"http://x/{i}"} for i in range(1, 56)
+    ]
+    cli._category = "jazz"
+    c = _capture(cli, width=120)
+    cli._list_stations()
+    out = _plain(c.file.getvalue())
+    assert "Page 1/3" in out and "55 stations" in out and "jazz" in out
+    assert "Station 01" in out and "Station 20" in out
+    assert "Station 21" not in out
+
+    c = _capture(cli, width=120)
+    cli._dispatch("]")
+    out = _plain(c.file.getvalue())
+    assert "Page 2/3" in out
+    assert "Station 21" in out and "Station 40" in out
+    assert "Station 01" not in out
+
+    c = _capture(cli, width=120)
+    cli._dispatch("]")
+    cli._dispatch("]")  # last page stays put
+    out = _plain(c.file.getvalue())
+    assert cli._page == 2
+    assert "Page 3/3" in out and "Station 55" in out
+
+    c = _capture(cli, width=120)
+    cli._dispatch("[")
+    assert cli._page == 1
+
+    cli._dispatch("page 2")
+    assert cli._page == 1
+    c = _capture(cli, width=120)
+    cli._list_stations()
+    assert "Station 21" in _plain(c.file.getvalue())
+
+
+def test_paging_global_number_plays_from_any_page(cli):
+    cli._stations = [{"name": f"S{i}", "url": f"http://x/{i}"} for i in range(1, 56)]
+    cli._page = 0
+    cli._dispatch("p 55")
+    assert cli._player.get_current_url() == "http://x/55"
+
+
+def test_paging_resets_on_category_search_and_sort(cli, monkeypatch):
+    cli._stations = [{"name": f"S{i:02d}", "url": f"http://x/{i}"} for i in range(1, 56)]
+    cli._page = 2
+    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", lambda q, limit=30: cli._stations)
+    cli._dispatch("sort name")
+    assert cli._page == 0
+    cli._page = 2
+    cli._dispatch("s anything")
+    assert cli._page == 0
+    cli._page = 2
+    cli._load_category("favorites")
+    assert cli._page == 0
+
+
+def test_search_requests_up_to_100_results(cli, monkeypatch):
+    seen = []
+
+    def fake(q, limit=30):
+        seen.append(limit)
+        return []
+
+    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", fake)
+    cli._dispatch("s jazz")
+    assert seen == [100]
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

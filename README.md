@@ -144,10 +144,14 @@ app does not probe stream URLs itself.
 | `cat <name\|#>` | Switch category by name or number          |
 | `cat`           | List categories                            |
 | `ls`            | Redraw station list                        |
+| `]` / `[`       | Next / previous page (20 per page)         |
+| `page <n>`      | Jump to page `n`                           |
 | `sort <key>`    | Sort by `name` `bitrate` `votes` `country` |
 
 **Categories:** `top` `hindi` `kannada` `pop` `rock` `jazz` `classical` `news` `favorites` `recent`
 | `ls` | Redraw the station list |
+| `]` / `[` | Next / previous page of the station list |
+| `page <n>` | Jump to page `n` |
 | `sort <key>` | Sort by `name`, `bitrate`, `votes`, or `country` |
 
 ### Audio and favorites

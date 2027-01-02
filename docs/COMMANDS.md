@@ -26,12 +26,17 @@ This page expands the quick reference in `README.md`. The command dispatcher in 
 | `cat favorites` | Show saved favorites |
 | `cat recent` | Show recent stations |
 | `ls` | Redraw the current station table |
+| `]` | Next page of the station list |
+| `[` | Previous page of the station list |
+| `page <n>` | Jump to page `n` |
 | `sort name` | Alphabetical station sort |
 | `sort bitrate` | Sort by bitrate |
 | `sort votes` | Sort by vote count |
 | `sort country` | Sort by country |
 
 Configured remote categories are `top`, `hindi`, `kannada`, `pop`, `rock`, `jazz`, `classical`, and `news`. Favorites and recent are local collections.
+
+Lists are paged at 20 stations per page (caption shows `Page 1/3 · 55 stations · jazz`). Station numbers stay global, so `p 55` works from any page; paging resets when the category, search or sort changes. Searches fetch up to 100 results.
 
 ## Favorites and audio
 

@@ -4,6 +4,12 @@ All notable user-facing changes are documented here. Implementation-only commits
 
 ## [Unreleased]
 
+### Added
+- Station lists are now paged (20 per page) with `]` (next), `[` (previous)
+  and `page <n>`. Station numbers stay global, so `p 55` works from any page;
+  the caption reads `Page 1/3 · 55 stations · jazz`. Searches fetch up to 100
+  results instead of silently stopping at 40.
+
 ### Changed
 - Category discovery now uses Radio Browser's real filters instead of name
   searches: `top` is the most-clicked stations in India first then worldwide;

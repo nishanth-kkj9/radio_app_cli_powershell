@@ -63,6 +63,8 @@ from radio_ps.ui.art import render_logo, render_sixel, volume_bar, art_mode
 
 _SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
 _MAX_MARQUEE = 60
+PAGE_SIZE = 20
+_SEARCH_LIMIT = 100
 _APP_NAME = "PowerShell Radio Pro"
 _APP_VER = __version__  # single source of truth: radio_ps.__init__
 _NO_STATIONS_MSG = "[yellow]No stations loaded[/yellow] [dim]— try 'cat top' or 'ls'[/dim]"
@@ -236,6 +238,7 @@ class RadioCLI:
         self._last_url: str | None = None
         self._last_station: dict | None = None
         self._confirmed_station: dict | None = None
+        self._page = 0
         self._category = "top"
         self._favorites: list[dict] = []
         self._recent: list[dict] = []
@@ -427,6 +430,7 @@ class RadioCLI:
         else:
             self._stations = fetch_category(category)
         self._category = category
+        self._page = 0
         self._sync_current()
 
     def _current_index(self) -> int | None:
@@ -466,6 +470,34 @@ class RadioCLI:
             return self._last_station
         return None
 
+    def _page_count(self) -> int:
+        return max(1, (len(self._stations) + PAGE_SIZE - 1) // PAGE_SIZE)
+
+    def _goto_page(self, page: int) -> None:
+        """Switch to a 0-based page (clamped) and redraw the list."""
+        self._page = max(0, min(page, self._page_count() - 1))
+        self._list_stations()
+
+    def _cmd_page(self, args: list[str]) -> None:
+        if not self._stations:
+            self._console.print(_NO_STATIONS_MSG)
+            return
+        if not args:
+            self._list_stations()
+            return
+        try:
+            num = int(args[0])
+        except ValueError:
+            self._console.print("[red]Invalid page number[/red] [dim]Usage: page <n>[/dim]")
+            return
+        if num < 1 or num > self._page_count():
+            self._console.print(
+                f"[red]Page must be 1-{self._page_count()}.[/red] "
+                "[dim]Use ] and [ to turn pages.[/dim]"
+            )
+            return
+        self._goto_page(num - 1)
+
     def _list_stations(self) -> None:
         if not self._stations:
             if self._category == "favorites":
@@ -484,6 +516,8 @@ class RadioCLI:
                 )
             return
         total = len(self._stations)
+        pages = self._page_count()
+        self._page = max(0, min(self._page, pages - 1))
         current_url = self._player.get_current_url() if self._player else None
         current_index = self._current_index()
         state = self._player.get_state_label() if self._player else "idle"
@@ -493,6 +527,8 @@ class RadioCLI:
         width = self._fit_width(84)
         show_country = width >= 56
 
+        start = self._page * PAGE_SIZE
+        end = start + PAGE_SIZE
         t = Table(
             show_header=True,
             header_style="bold cyan",
@@ -501,9 +537,8 @@ class RadioCLI:
             row_styles=["", "dim"],
             expand=False,
             caption=(
-                f"[dim]Showing first 40 of {total} stations[/dim]"
-                if total > 40
-                else f"[dim]{total} station{'s' if total != 1 else ''}"
+                f"[dim]Page {self._page + 1}/{pages}"
+                f"  ·  {total} station{'s' if total != 1 else ''}"
                 f"  ·  [cyan]{_esc(self._category)}[/cyan][/dim]"
             ),
         )
@@ -528,7 +563,7 @@ class RadioCLI:
             "buffering": ("◌ ", "yellow"),
             "reconnecting": ("↻ ", "yellow"),
         }
-        for i, s in enumerate(self._stations[:40], 1):
+        for i, s in enumerate(self._stations[start:end], start + 1):
             is_current = (
                 current_url is not None and current_index is not None and i == current_index + 1
             )
@@ -780,6 +815,14 @@ class RadioCLI:
             self._show_help()
         elif cmd in ("ls", "list"):
             self._list_stations()
+        elif cmd == "]":
+            if self._stations:
+                self._goto_page(self._page + 1)
+        elif cmd == "[":
+            if self._stations:
+                self._goto_page(self._page - 1)
+        elif cmd == "page":
+            self._cmd_page(args)
         elif cmd in ("now", "playing"):
             self._show_now_playing()
         elif cmd in ("vlcinfo", "vlc"):
@@ -904,7 +947,7 @@ class RadioCLI:
             with self._console.status(
                 f"[cyan]Searching for '{_esc(query)}'…[/cyan]", spinner="dots"
             ):
-                results = fetch_stations(query, limit=30)
+                results = fetch_stations(query, limit=_SEARCH_LIMIT)
         except Exception as e:
             log(f"Search failed: {e}", "warning")
             self._console.print(
@@ -914,6 +957,7 @@ class RadioCLI:
         if results:
             self._stations = results
             self._category = "search"
+            self._page = 0
             self._sync_current()
             self._list_stations()
         else:
@@ -981,6 +1025,7 @@ class RadioCLI:
                 "[dim]Use: name, bitrate, votes, or country.[/dim]"
             )
             return
+        self._page = 0
         self._sync_current()
         self._list_stations()
 
@@ -1337,6 +1382,8 @@ class RadioCLI:
                     ("cat", "List categories"),
                     ("cat <name|#>", "Switch category"),
                     ("ls", "Redraw station list"),
+                    ("[ / ]", "Previous / next page of the list"),
+                    ("page <n>", "Jump to a page"),
                     ("sort <key>", "Sort: name · bitrate · votes · country"),
                 ],
             ),
