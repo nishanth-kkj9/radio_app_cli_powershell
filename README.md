@@ -175,6 +175,7 @@ app does not probe stream URLs itself.
 | `v save` / `v clear`      | Save / clear volume for the current favorite     |
 | `m`                       | Toggle mute                                      |
 | `buffer <1-30>`           | Network buffer seconds (next play)               |
+| `devices` / `device <n>`  | List / select the audio output device            |
 | `f <n>`                   | Toggle favorite for station by number            |
 | `f`                       | Toggle favorite for the current station          |
 | `eq`                      | Show 10-band EQ panel                            |

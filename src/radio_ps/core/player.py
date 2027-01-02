@@ -142,6 +142,7 @@ class RadioPlayer:
         self._muted = False
         self._fade = 1.0  # sleep-timer volume multiplier (1.0 = no fade)
         self._station_volume: int | None = None  # per-station override (None = global)
+        self._output_device: str | None = None  # libvlc audio output device id
         self._buffer_seconds = 3  # :network-caching, 1-30 s
         self.equalizer = Equalizer()
         self._eq_obj = None  # Keep VLC EQ object alive (prevent GC)
@@ -269,9 +270,20 @@ class RadioPlayer:
             # Apply volume and EQ right after play()
             self._apply_audible_volume()
             self._apply_eq()
+            if self._output_device:
+                self._apply_output_device()
 
         log(f"Playing: {url}", "info")
         return True
+
+    def _apply_output_device(self) -> None:
+        """Re-apply the chosen output device after play()."""
+        if not self._output_device:
+            return
+        try:
+            self._player.audio_output_device_set(None, self._output_device)
+        except Exception as e:
+            log(f"Audio output device set failed ({self._output_device}): {e}", "warning")
 
     # ── Stop ──────────────────────────────────────────────────────────────────
 
@@ -431,6 +443,7 @@ class RadioPlayer:
                     self._player.play()
                     self._apply_audible_volume()
                     self._apply_eq()
+                    self._apply_output_device()
                 except Exception as e:
                     log(f"Reconnect attempt failed: {e}", "error")
                     self.reconnecting = False
@@ -486,6 +499,55 @@ class RadioPlayer:
             return
         base = self._station_volume if self._station_volume is not None else self._volume
         self._player.audio_set_volume(int(round(base * self._fade)))
+
+    def list_output_devices(self) -> list[dict]:
+        """Return audio output devices as ``[{"id": ..., "name": ...}]``.
+
+        libvlc returns a linked list (or None when the audio output does not
+        support enumeration). Fail-soft: always returns a list.
+        """
+        try:
+            node = self._player.audio_output_device_enum()
+        except Exception as e:
+            log(f"Audio device enumeration failed: {e}", "debug")
+            return []
+        devices: list[dict] = []
+        try:
+            while node:
+                name = getattr(node, "device", None) or getattr(node, "description", None) or ""
+                device_id = getattr(node, "device_id", None) or ""
+                if device_id:
+                    devices.append({"id": device_id, "name": str(name)})
+                node = getattr(node, "next", None)
+        except Exception as e:
+            log(f"Audio device list error: {e}", "debug")
+        return devices
+
+    def set_output_device(self, device_id: str | None) -> bool:
+        """Select an audio output device (None = system default).
+
+        Returns False (and keeps the default) when the device is not present.
+        libvlc wants ``module=None`` so the output moves immediately.
+        """
+        if device_id is None:
+            self._output_device = None
+            return True
+        ids = {d["id"] for d in self.list_output_devices()}
+        if device_id not in ids:
+            log(f"Audio output device not found: {device_id!r}", "warning")
+            self._output_device = None
+            return False
+        self._output_device = device_id
+        try:
+            self._player.audio_output_device_set(None, device_id)
+        except Exception as e:
+            log(f"Audio output device set failed: {e}", "warning")
+            self._output_device = None
+            return False
+        return True
+
+    def get_output_device(self) -> str | None:
+        return self._output_device
 
     def get_volume(self) -> int:
         return self._volume

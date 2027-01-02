@@ -2349,6 +2349,61 @@ def test_volume_save_requires_favorite(cli):
     assert "favorite" in _plain(c.file.getvalue()).lower()
 
 
+def test_devices_lists_output_devices(cli):
+    c = _capture(cli)
+    cli._dispatch("devices")
+    out = _plain(c.file.getvalue())
+    assert "Speakers (Realtek)" in out and "Headphones (USB)" in out
+
+
+def test_device_selection_applied_after_play_and_saved(cli):
+    from radio_ps.utils.storage import load_session
+
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    c = _capture(cli)
+    cli._dispatch("device 2")
+    assert "Headphones" in _plain(c.file.getvalue())
+    cli._dispatch("p 1")
+    assert cli._player._player.current_device == "headphones_id"
+    assert cli._player.get_output_device() == "headphones_id"
+    assert load_session().get("device") == "headphones_id"
+
+
+def test_saved_device_restored_on_start(cli):
+    from radio_ps.ui.cli_ui import RadioCLI
+    from radio_ps.utils.storage import save_session
+
+    save_session(70, None, device="speakers_id")
+    fresh = RadioCLI()
+    fresh._init_player()
+    assert fresh._player.get_output_device() == "speakers_id"
+    fresh._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    fresh._play_station(0)
+    assert fresh._player._player.current_device == "speakers_id"
+
+
+def test_missing_saved_device_falls_back_to_default(cli):
+    from radio_ps.ui.cli_ui import RadioCLI
+    from radio_ps.utils.storage import save_session
+
+    save_session(70, None, device="gone_device_id")
+    fresh = RadioCLI()
+    fresh._init_player()  # must not raise
+    assert fresh._player.get_output_device() is None
+    fresh._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    fresh._play_station(0)  # still plays on the default device
+    assert fresh._player.get_current_url() == "http://a.example/stream"
+
+
+def test_device_command_validation(cli):
+    c = _capture(cli)
+    cli._dispatch("device 99")
+    cli._dispatch("device abc")
+    cli._dispatch("device")
+    out = _plain(c.file.getvalue())
+    assert out.count("Usage: device") + out.count("Invalid device") >= 2
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

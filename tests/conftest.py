@@ -93,6 +93,26 @@ class _FakeMediaPlayer:
     def audio_set_volume(self, vol):
         self.volume = vol
 
+    devices = [
+        ("Speakers (Realtek)", "speakers_id"),
+        ("Headphones (USB)", "headphones_id"),
+    ]
+    current_device = None
+
+    def audio_output_device_enum(self):
+        nodes = [_FakeAudioDevice(name, did) for name, did in self.devices]
+        for i in range(len(nodes) - 1):
+            nodes[i].next = nodes[i + 1]
+        return nodes[0] if nodes else None
+
+    def audio_output_device_set(self, module, device_id):
+        if device_id not in {d for _, d in self.devices}:
+            raise ValueError(f"unknown device {device_id!r}")
+        self.current_device = device_id
+
+    def audio_output_device_get(self):
+        return self.current_device
+
     def get_state(self):
         return self.state
 
@@ -101,6 +121,14 @@ class _FakeMediaPlayer:
 
     def release(self):
         pass
+
+
+class _FakeAudioDevice:
+    def __init__(self, name, device_id):
+        self.device = name
+        self.description = name
+        self.device_id = device_id
+        self.next = None
 
 
 class _FakeAudioEqualizer:

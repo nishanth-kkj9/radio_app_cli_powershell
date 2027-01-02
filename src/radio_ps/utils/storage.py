@@ -348,6 +348,9 @@ def load_session() -> dict:
     buffer = data.get("buffer")
     if isinstance(buffer, int) and not isinstance(buffer, bool) and 1 <= buffer <= 30:
         session["buffer"] = buffer
+    device = data.get("device")
+    if isinstance(device, str) and device:
+        session["device"] = device
     return session
 
 
@@ -359,6 +362,7 @@ def save_session(
     eq_custom: list[float] | None = None,
     muted: bool = False,
     buffer: int | None = None,
+    device: str | None = None,
 ) -> bool:
     payload: dict = {"volume": volume, "last_station": last_station}
     if eq_preset and eq_preset != "None":
@@ -369,4 +373,6 @@ def save_session(
         payload["muted"] = True
     if buffer is not None and buffer != 3:
         payload["buffer"] = int(buffer)
+    if device:
+        payload["device"] = device
     return _atomic_write(session_file(), payload)

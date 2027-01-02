@@ -11,6 +11,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Audio output device selection: `devices` lists libvlc's output devices,
+  `device <n>` selects one (saved in `session.json`, applied after `play()`,
+  falls back to the default when the device is gone).
 - Per-station volume: `v save` stores the volume with the current favorite and
   playing that station applies it (the global volume is unchanged); `v clear`
   removes it.

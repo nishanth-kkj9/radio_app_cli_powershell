@@ -90,6 +90,11 @@ The timer keeps running while you switch stations (`n` / `b`).
 `record [name] for <minutes>` records for a fixed time and stops itself;
 playback keeps running.
 
+`devices` lists libvlc's audio output devices and `device <n>` selects one
+(`device default` resets to the system default). The choice is saved in
+`session.json`, applied after `play()`, and falls back to the default when the
+saved device is gone.
+
 `buffer <1-30>` sets the network buffer in seconds (default 3) for streams that
 stutter; it is stored in the session and applies from the next play.
 

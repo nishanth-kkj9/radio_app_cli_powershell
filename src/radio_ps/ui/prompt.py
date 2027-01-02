@@ -70,6 +70,8 @@ COMMANDS = [
     "blocked",
     "unblock",
     "undo",
+    "devices",
+    "device",
     "record",
     "stoprec",
     "stop",

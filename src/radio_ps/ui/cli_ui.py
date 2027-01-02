@@ -285,6 +285,8 @@ _COMMAND_NAMES = (
     "blocked",
     "unblock",
     "undo",
+    "devices",
+    "device",
     "record",
     "stoprec",
     "stop",
@@ -509,6 +511,10 @@ class RadioCLI:
                 self._player.set_buffer(buffer)
             except Exception as e:
                 log(f"Could not restore buffer {buffer}: {e}", "warning")
+        device = session.get("device")
+        if isinstance(device, str) and device:
+            if not self._player.set_output_device(device):
+                log(f"Saved audio device {device!r} not available; using default", "warning")
 
     def _resume_session(self) -> None:
         """Re-play the last station from session.json once the list is loaded.
@@ -568,6 +574,7 @@ class RadioCLI:
             eq_custom=custom,
             muted=self._player.is_muted(),
             buffer=self._player.get_buffer(),
+            device=self._player.get_output_device(),
         )
 
     def _on_playing(self, url: str) -> None:
@@ -1509,6 +1516,10 @@ class RadioCLI:
             self._cmd_mute()
         elif cmd == "buffer":
             self._cmd_buffer(args)
+        elif cmd == "devices":
+            self._cmd_devices()
+        elif cmd == "device":
+            self._cmd_device(args)
         elif cmd in ("f", "fav") and args:
             self._cmd_fav(args)
         elif cmd in ("f", "fav"):
@@ -1760,6 +1771,49 @@ class RadioCLI:
             ):
                 self._player.set_station_volume(None)
             self._console.print(f"[green]Removed saved volume for {label}[/green]")
+
+    def _cmd_devices(self) -> None:
+        devices = self._player.list_output_devices()
+        if not devices:
+            self._console.print(
+                "[yellow]No audio output devices listed[/yellow] "
+                "[dim]— using the system default.[/dim]"
+            )
+            return
+        current = self._player.get_output_device()
+        for i, dev in enumerate(devices, 1):
+            mark = "[green]●[/green] " if dev["id"] == current else "[dim]○[/dim] "
+            self._console.print(
+                f"{mark}[cyan]{i}.[/cyan] {_esc(dev['name'] or dev['id'])}"
+            )
+
+    def _cmd_device(self, args: list[str]) -> None:
+        if not args:
+            self._console.print("[red]Usage: device <n>[/red] [dim]— see 'devices'[/dim]")
+            return
+        token = args[0].strip().lower()
+        if token in ("default", "off", "reset"):
+            self._player.set_output_device(None)
+            self._save_session()
+            self._console.print("[green]Audio output: system default[/green]")
+            return
+        try:
+            idx = int(token) - 1
+        except ValueError:
+            self._console.print("[red]Usage: device <n>[/red] [dim]— see 'devices'[/dim]")
+            return
+        devices = self._player.list_output_devices()
+        if not 0 <= idx < len(devices):
+            hint = f"1-{len(devices)}" if devices else "run 'devices' first"
+            self._console.print(f"[red]Invalid device number[/red] [dim]Use {hint}.[/dim]")
+            return
+        chosen = devices[idx]
+        if self._player.set_output_device(chosen["id"]):
+            self._save_session()
+            label = _esc(chosen["name"] or chosen["id"])
+            self._console.print(f"[green]Audio output: {label}[/green]")
+        else:
+            self._console.print("[red]Could not select that device[/red]")
 
     def _cmd_buffer(self, args: list[str]) -> None:
         if not args:
@@ -2399,6 +2453,8 @@ class RadioCLI:
                     ("v clear", "Remove the favorite's saved volume"),
                     ("m", "Toggle mute"),
                     ("buffer <1-30>", "Network buffer in seconds (applies on next play)"),
+                    ("devices", "List audio output devices"),
+                    ("device <n>", "Select an audio output device (device default to reset)"),
                     ("f", "Toggle favorite for current station"),
                     ("f <n>", "Toggle favorite for station by number"),
                     ("fav refresh", "Refresh favorite URLs; mark stations that are gone"),
