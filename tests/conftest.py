@@ -178,6 +178,8 @@ _install_fake_vlc()
 def _deterministic_terminal_env(monkeypatch):
     """Keep terminal-sensitive tests independent of the caller's shell env."""
     monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.delenv("WT_SESSION", raising=False)
+    monkeypatch.delenv("WT_PROFILE_ID", raising=False)
     monkeypatch.setenv("TERM", "xterm-256color")
 
 
