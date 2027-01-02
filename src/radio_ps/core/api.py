@@ -177,10 +177,19 @@ def _clean_favicon(raw: str) -> str:
     return ""
 
 
+class RadioBrowserError(RuntimeError):
+    """Raised when no Radio Browser mirror could be reached.
+
+    An empty result list from the API means "no matches"; this error means
+    "could not ask" — callers show a connection problem instead.
+    """
+
+
 def _get(path: str, params: dict, timeout: int = API_TIMEOUT) -> list:
-    """Try each API mirror; return parsed JSON list or [] on failure."""
+    """Try each API mirror; return parsed JSON list, raise if all fail."""
     last_err = None
-    for host in get_api_hosts():
+    hosts = get_api_hosts()
+    for host in hosts:
         try:
             r = _get_session().get(
                 f"{host}{path}",
@@ -198,30 +207,33 @@ def _get(path: str, params: dict, timeout: int = API_TIMEOUT) -> list:
             last_err = e
             continue
     log(f"API failed on all mirrors: {last_err}", "error")
-    return []
+    raise RadioBrowserError(f"Radio Browser unreachable: {last_err}")
 
 
 def fetch_stations(query: str, limit: int = 30) -> list[dict]:
-    """Search stations by name; return sanitized list of station dicts."""
+    """Search stations by name; return sanitized list of station dicts.
+
+    Raises RadioBrowserError when no mirror is reachable; an empty list means
+    the search succeeded and matched nothing.
+    """
+    data = _get(
+        "/json/stations/search",
+        {
+            "name": query,
+            "limit": limit,
+            "hidebroken": "true",
+            "order": "clickcount",
+            "reverse": "true",
+        },
+    )
+    stations = []
     try:
-        data = _get(
-            "/json/stations/search",
-            {
-                "name": query,
-                "limit": limit,
-                "hidebroken": "true",
-                "order": "clickcount",
-                "reverse": "true",
-            },
-        )
-        stations = []
         for s in data:
             if not isinstance(s, dict):
                 continue
             mapped = _map_station(s)
             if mapped:
                 stations.append(mapped)
-        return stations
     except Exception as e:
         log(f"API fetch error for '{query}': {e}", "error")
-        return []
+    return stations

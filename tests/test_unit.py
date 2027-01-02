@@ -619,6 +619,32 @@ def test_discovery_failure_uses_fallback(monkeypatch):
     assert set(result) == set(api.FALLBACK_HOSTS)
 
 
+def test_fetch_stations_raises_on_network_failure(monkeypatch):
+    from radio_ps.core import api
+
+    class DownSession:
+        def get(self, *a, **k):
+            raise api.requests.exceptions.ConnectionError("offline")
+
+    monkeypatch.setattr(api, "_get_session", lambda: DownSession())
+    with pytest.raises(api.RadioBrowserError):
+        api.fetch_stations("q")
+
+
+def test_fetch_category_swallows_network_failure(data_dir, monkeypatch):
+    from radio_ps.core import api
+    from radio_ps.services import station_service as ss
+
+    class DownSession:
+        def get(self, *a, **k):
+            raise api.requests.exceptions.ConnectionError("offline")
+
+    monkeypatch.setattr(api, "_get_session", lambda: DownSession())
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    assert ss.fetch_category("jazz", use_cache=False) == []
+
+
 def test_fetch_stations_skips_non_dict_records(monkeypatch):
     from radio_ps.core import api
 

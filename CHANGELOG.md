@@ -24,6 +24,8 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- When no Radio Browser mirror is reachable, commands now report a connection
+  failure instead of claiming there are no matching stations.
 - Radio Browser mirrors are now discovered from the cluster's server list
   instead of a hardcoded trio (two of which no longer resolved), with the
   remaining mirrors used as a fallback when discovery fails.

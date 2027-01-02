@@ -981,6 +981,49 @@ def test_search_failure_reports_connection_error(cli, monkeypatch):
     assert "No results" not in out
 
 
+def test_search_real_fetch_reports_connection_error(cli, monkeypatch):
+    """B2: an unreachable Radio Browser must say so, not 'No results'."""
+    from radio_ps.core import api
+    from radio_ps.ui import cli_ui as ui_mod
+
+    class DownSession:
+        def get(self, *a, **k):
+            raise api.requests.exceptions.ConnectionError("offline")
+
+    monkeypatch.setattr(api, "_get_session", lambda: DownSession())
+    monkeypatch.setattr(ui_mod, "fetch_stations", api.fetch_stations)
+    c = _capture(cli)
+    cli._dispatch("s jazz")
+    out = _plain(c.file.getvalue())
+    assert "Search failed" in out and "connection" in out
+    assert "No results" not in out
+
+
+def test_offline_category_and_favorites_still_work(cli, monkeypatch):
+    """Review focus 1: no internet and no cache must not crash or hide favorites."""
+    from radio_ps.core import api
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    class DownSession:
+        def get(self, *a, **k):
+            raise api.requests.exceptions.ConnectionError("offline")
+
+    monkeypatch.setattr(api, "_get_session", lambda: DownSession())
+    from radio_ps.services import station_service as ss
+
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    fav = {"name": "My Fav", "url": "http://fav.example/stream"}
+    save_favorites([fav])
+    cli._favorites = load_favorites()
+
+    cli._dispatch("cat jazz")
+    c = _capture(cli)
+    cli._dispatch("cat favorites")
+    out = _plain(c.file.getvalue())
+    assert "My Fav" in out
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 
