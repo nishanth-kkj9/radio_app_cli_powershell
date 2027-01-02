@@ -24,6 +24,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- If the stream fails permanently while recording, the recorder is stopped and
+  the recording state is cleared, so playback can be started again (before,
+  `p <n>` was refused as if a recording were still running). A recorder in a
+  VLC error state also clears the `REC` prompt badge.
 - Removed the client-side station liveness probe. Streams that answer with
   legacy `ICY 200 OK` headers are no longer discarded, and category loading no
   longer waits for dozens of probe requests (Radio Browser's `hidebroken`

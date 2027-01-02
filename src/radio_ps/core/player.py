@@ -561,6 +561,10 @@ class RadioPlayer:
     def get_recording_path(self) -> str | None:
         return self._rec_path
 
+    def recording_failed(self) -> bool:
+        """True when a recorder exists but VLC has put it in an error/ended state."""
+        return self._rec_player is not None and self._rec_player.get_state() in _ERROR_STATES
+
     # ── Shutdown ──────────────────────────────────────────────────────────────
 
     def shutdown(self):

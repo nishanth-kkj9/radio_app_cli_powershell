@@ -1024,6 +1024,43 @@ def test_offline_category_and_favorites_still_work(cli, monkeypatch):
     assert "My Fav" in out
 
 
+def test_permanent_failure_while_recording_clears_state(cli, monkeypatch):
+    """B4: a failed stream must not leave the UI stuck in recording mode."""
+    cli._stations = [
+        {"name": "A", "url": "http://a.example/stream"},
+        {"name": "B", "url": "http://b.example/stream"},
+    ]
+    cli._dispatch("p 1")
+    cli._dispatch("record")
+    assert cli._recording is True
+    c = _capture(cli)
+    cli._on_permanent_failure("http://a.example/stream")
+    assert cli._recording is False
+    assert cli._recording_path is None
+    assert cli._start_time is None
+    assert "Failed permanently" in _plain(c.file.getvalue())
+    cli._dispatch("p 1")
+    assert cli._player.get_current_url() == "http://a.example/stream"
+    assert cli._player.is_playing()
+
+
+def test_recording_failed_detects_recorder_error(cli):
+    """B4: a recorder in VLC State.Error clears the REC badge."""
+    import vlc
+
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._dispatch("record")
+    assert cli._player.recording_failed() is False
+    cli._player._rec_player.state = vlc.State.Error
+    assert cli._player.recording_failed() is True
+    c = _capture(cli)
+    cli._prompt()
+    assert cli._recording is False
+    assert "REC" not in cli._prompt()
+    assert "Recording" in _plain(c.file.getvalue())
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

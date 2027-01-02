@@ -661,7 +661,25 @@ class RadioCLI:
 
     # ── Commands ────────────────────────────────────────────────────────────
 
+    def _end_recording(self) -> str | None:
+        """Stop the recorder and clear recording state; returns the saved path or None.
+
+        Used by stop, the sleep timer, permanent failure and the prompt check so
+        all paths leave `_recording` / `_recording_path` / `_start_time` consistent.
+        """
+        path = self._player.stop_recording() if self._player else None
+        self._recording = False
+        self._recording_path = None
+        self._start_time = None
+        return path
+
     def _prompt(self) -> str:
+        if self._recording and self._player and self._player.recording_failed():
+            self._end_recording()
+            self._console.print(
+                "[yellow]Recording failed (the stream recorder stopped)[/yellow] "
+                "[dim]— try 'record' again once playback is stable.[/dim]"
+            )
         badges = []
         if self._recording:
             badges.append("[bold red]● REC[/bold red]")
@@ -758,10 +776,13 @@ class RadioCLI:
             self._start_time = None
             if self._recording:
                 # The stream is gone; close the recorder so the MP3 is flushed.
-                self._player.stop_recording()
-                self._recording = False
-                self._recording_path = None
-                self._console.print("[yellow]Stopped (recording ended)[/yellow]")
+                saved = self._end_recording()
+                if saved:
+                    self._console.print(
+                        f"[yellow]Stopped (recording ended) — saved {_esc(saved)}[/yellow]"
+                    )
+                else:
+                    self._console.print("[yellow]Stopped (recording ended)[/yellow]")
             else:
                 self._console.print("[yellow]Stopped[/yellow]")
         elif cmd in ("pause", "pp"):
@@ -1169,9 +1190,7 @@ class RadioCLI:
                 "[yellow]Not recording[/yellow] [dim]— start one with 'record'.[/dim]"
             )
             return
-        path = self._player.stop_recording()
-        self._recording = False
-        self._recording_path = None
+        path = self._end_recording()
         if not path:
             self._console.print(
                 "[red]Recording stopped — no audio captured (stream had not started)[/red] "
@@ -1212,9 +1231,7 @@ class RadioCLI:
             self._player.stop()
             self._start_time = None
             if self._recording:
-                self._player.stop_recording()
-                self._recording = False
-                self._recording_path = None
+                self._end_recording()
                 self._console.print("[cyan]Sleep timer: playback stopped (recording ended)[/cyan]")
             else:
                 self._console.print("[cyan]Sleep timer: playback stopped[/cyan]")
@@ -1398,6 +1415,14 @@ class RadioCLI:
             f"[red]Failed permanently: {_esc(url)}[/red] "
             "[dim]Try another station or run 'refresh'.[/dim]"
         )
+        if self._recording:
+            saved = self._end_recording()
+            if saved:
+                self._console.print(
+                    f"[yellow]Recording stopped — partial file saved: {_esc(saved)}[/yellow]"
+                )
+            else:
+                self._console.print("[yellow]Recording stopped — nothing was captured[/yellow]")
 
     def _shutdown(self) -> None:
         stop_refresh_timer()
