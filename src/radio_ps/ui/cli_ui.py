@@ -10,6 +10,7 @@ Overlap fix (v3.1):
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 import sys
@@ -236,6 +237,94 @@ def _short_country(name: str, max_len: int = 14) -> str:
     return _truncate(n, max_len)
 
 
+_COMMAND_NAMES = (
+    "h",
+    "help",
+    "ls",
+    "list",
+    "now",
+    "playing",
+    "p",
+    "play",
+    "n",
+    "next",
+    "b",
+    "prev",
+    "r",
+    "rand",
+    "random",
+    "s",
+    "cat",
+    "sort",
+    "page",
+    "v",
+    "m",
+    "buffer",
+    "f",
+    "eq",
+    "record",
+    "stoprec",
+    "stop",
+    "stopplay",
+    "pause",
+    "pp",
+    "sleep",
+    "info",
+    "refresh",
+    "vlcinfo",
+    "datadir",
+    "log",
+    "preload_status",
+    "clean",
+    "cls",
+    "clear",
+    "q",
+    "quit",
+    "exit",
+)
+
+
+# Full words users often type for short commands (`serach` -> `s`).
+_COMMAND_WORDS = {
+    "search": "s",
+    "volume": "v",
+    "mute": "m",
+    "favorite": "f",
+    "favourite": "f",
+    "equalizer": "eq",
+    "category": "cat",
+    "categories": "cat",
+    "quit": "q",
+    "help": "h",
+    "pause": "pp",
+    "random": "r",
+    "next": "n",
+    "previous": "b",
+    "record": "record",
+    "stoprec": "stoprec",
+    "clean": "clean",
+}
+
+
+def _suggest_command(cmd: str) -> str | None:
+    """Closest known command for a typo, or None when nothing is close."""
+    lowered = cmd.lower()
+    matches = difflib.get_close_matches(lowered, _COMMAND_NAMES, n=1, cutoff=0.6)
+    if matches:
+        return matches[0]
+    # Try descriptive words too, so `serach` suggests `s`.
+    word_matches = difflib.get_close_matches(lowered, _COMMAND_WORDS, n=1, cutoff=0.6)
+    if word_matches:
+        return _COMMAND_WORDS[word_matches[0]]
+    # Transpositions like `stpo` do not always clear the cutoff.
+    if len(lowered) >= 3:
+        sorted_cmd = sorted(lowered)
+        for name in _COMMAND_NAMES:
+            if len(name) >= 2 and sorted(name) == sorted_cmd:
+                return name
+    return None
+
+
 def _match_preset(token: str, presets: dict) -> str | None:
     """
     Resolve user input to an EQ preset key.
@@ -453,7 +542,10 @@ class RadioCLI:
         if show_hints:
             tokens = [
                 ("p <n>", "play"),
+                ("cat hindi", "categories"),
                 ("s", "search"),
+                ("v", "volume"),
+                ("stop", "stop"),
                 ("eq", "audio"),
                 ("record", "rec"),
                 ("h", "help"),
@@ -1012,8 +1104,15 @@ class RadioCLI:
         elif cmd.isdigit():
             self._cmd_play([cmd])
         else:
+            suggestion = _suggest_command(cmd)
+            hint = (
+                f"Did you mean '{_esc(suggestion)}'? "
+                if suggestion
+                else ""
+            )
             self._console.print(
-                f"[red]Unknown command: {_esc(cmd)}[/red] [dim]Type 'h' for help.[/dim]"
+                f"[red]Unknown command: {_esc(cmd)}[/red] "
+                f"[dim]{hint}Type 'h' for help.[/dim]"
             )
 
         self._sep()

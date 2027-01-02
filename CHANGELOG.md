@@ -24,6 +24,8 @@ All notable user-facing changes are documented here. Implementation-only commits
   stdin (pipes, tests) keeps the plain `Console.input` fallback.
 
 ### Changed
+- Startup hints now include `cat hindi`, `v` and `stop`, and an unknown
+  command suggests the closest valid one (`serach` → `s`, `stpo` → `stop`).
 - The station list's Quality column now shows real values (e.g. `128k MP3`)
   instead of the vague `HD`/`HQ` labels. Bitrate 0 or above 320 is shown as
   `—`, codec `UNKNOWN` is omitted, and multi-codec strings like `AAC,H.264`

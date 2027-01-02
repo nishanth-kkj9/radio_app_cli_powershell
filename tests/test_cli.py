@@ -1597,6 +1597,32 @@ def test_buffer_restored_from_session(cli):
     assert fresh._player.get_buffer() == 12
 
 
+def test_startup_hints_include_cat_volume_and_stop(cli):
+    c = _capture(cli, width=120)
+    cli._show_welcome()
+    out = _plain(c.file.getvalue())
+    assert "cat hindi" in out
+    assert " v" in out and "stop" in out
+
+
+def test_did_you_mean_for_typos(cli):
+    c = _capture(cli)
+    cli._dispatch("serach jazz")
+    out = _plain(c.file.getvalue())
+    assert "Unknown command: serach" in out
+    assert "s" in out and "Did you mean" in out
+
+    c = _capture(cli)
+    cli._dispatch("stpo")
+    out = _plain(c.file.getvalue())
+    assert "stop" in out and "Did you mean" in out
+
+    c = _capture(cli)
+    cli._dispatch("zzzzzz")
+    out = _plain(c.file.getvalue())
+    assert "Unknown command: zzzzzz" in out and "Did you mean" not in out
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 
