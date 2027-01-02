@@ -24,6 +24,7 @@ try:
 except ImportError:
     pass
 
+from rich.cells import cell_len
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -156,14 +157,28 @@ def _display_title(raw: str, url: str) -> str:
     return title
 
 
-def _quality_badge(bitrate: int) -> str:
-    if bitrate >= 256:
-        return "[bold green]HQ[/bold green]"
-    if bitrate >= 128:
-        return "[green]HD[/green]"
-    if bitrate > 0:
-        return f"[dim]{bitrate}k[/dim]"
-    return "[dim]—[/dim]"
+def _quality_badge(bitrate: int, codec: str = "") -> str:
+    """Show the real bitrate and codec (e.g. `128k MP3`), with a colour tier.
+
+    Bitrates of 0 or above 320 are treated as unknown (Radio Browser data
+    sometimes holds junk there). Codec `UNKNOWN` is omitted, and multi-codec
+    strings such as `AAC,H.264` show only the first codec.
+    """
+    try:
+        rate = int(bitrate)
+    except (TypeError, ValueError):
+        rate = 0
+    name = _strip_controls(codec or "").split(",")[0].strip()
+    if name.upper() == "UNKNOWN":
+        name = ""
+    if rate <= 0 or rate > 320:
+        return "[dim]—[/dim]"
+    label = f"{rate}k {name}".strip()
+    if rate >= 256:
+        return f"[bold green]{label}[/bold green]"
+    if rate >= 128:
+        return f"[green]{label}[/green]"
+    return f"[dim]{label}[/dim]"
 
 
 def _fmt_elapsed(s: int) -> str:
@@ -173,9 +188,21 @@ def _fmt_elapsed(s: int) -> str:
 
 
 def _truncate(text: str, max_len: int) -> str:
-    if len(text) <= max_len:
+    """Truncate to `max_len` terminal cells (CJK/emoji count as 2 cells)."""
+    if cell_len(text) <= max_len:
         return text
-    return text[: max_len - 1] + "…" if max_len >= 2 else text[:max_len]
+    if max_len <= 0:
+        return ""
+    limit = max_len - 1 if max_len >= 2 else max_len
+    out = []
+    used = 0
+    for ch in text:
+        w = cell_len(ch)
+        if used + w > limit:
+            break
+        out.append(ch)
+        used += w
+    return "".join(out) + ("…" if max_len >= 2 else "")
 
 
 def _esc(value: object) -> str:
@@ -582,7 +609,7 @@ class RadioCLI:
             ]
             if show_country:
                 row.append(_truncate(_short_country(s.get("country", "")), country_w))
-            row.append(_quality_badge(s.get("bitrate", 0)))
+            row.append(_quality_badge(s.get("bitrate", 0), s.get("codec", "")))
             t.add_row(*row)
         self._console.print(t)
 

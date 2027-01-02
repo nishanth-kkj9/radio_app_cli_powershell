@@ -102,11 +102,13 @@ check("helpers", "_truncate adds ellipsis", lambda: ui_mod._truncate("abcdef", 4
 check("helpers", "_fmt_elapsed hours", lambda: ui_mod._fmt_elapsed(3661) == "1h 01m 01s")
 check(
     "helpers",
-    "_quality_badge HQ/HD/k",
+    "_quality_badge shows bitrate + codec",
     lambda: (
-        "bold green" in ui_mod._quality_badge(320)
-        and "green" in ui_mod._quality_badge(128)
+        "bold green" in ui_mod._quality_badge(320, "MP3")
+        and "128k" in ui_mod._quality_badge(128, "MP3")
+        and "MP3" in ui_mod._quality_badge(128, "MP3")
         and "96k" in ui_mod._quality_badge(96)
+        and "—" in ui_mod._quality_badge(0, "MP3")
     ),
 )
 check(

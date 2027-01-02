@@ -11,6 +11,12 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Changed
+- The station list's Quality column now shows real values (e.g. `128k MP3`)
+  instead of the vague `HD`/`HQ` labels. Bitrate 0 or above 320 is shown as
+  `—`, codec `UNKNOWN` is omitted, and multi-codec strings like `AAC,H.264`
+  show only the first codec. Truncation now measures terminal cells, so CJK
+  and Indic names stay aligned in the table; HLS/http stations with unknown
+  bitrate are never hidden.
 - A stream that was playing no longer gives up after ~1 minute of retries:
   after the five fast reconnect attempts it keeps retrying every 60 s (up to
   30 times) with the state shown as `reconnecting`. Streams that never started

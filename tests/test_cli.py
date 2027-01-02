@@ -37,6 +37,52 @@ def test_quality_badge_zero_bitrate_placeholder():
 
     assert _quality_badge(0) == "[dim]—[/dim]"
     assert "—" in _quality_badge(-5)
+    assert "—" in _quality_badge(0, "MP3")  # 0 kbps is unknown, not "0k"
+    assert "—" in _quality_badge(999)  # > 320 kbps is bogus -> unknown
+
+
+def test_quality_badge_shows_real_values():
+    from radio_ps.ui.cli_ui import _quality_badge
+
+    badge = _quality_badge(128, "MP3")
+    assert "128k" in badge and "MP3" in badge
+    assert "HD" not in badge and "HQ" not in badge
+    assert "[green]" in badge
+    assert "[bold green]" in _quality_badge(256, "AAC")
+    assert "[dim]" in _quality_badge(64, "MP3")
+    # Codec UNKNOWN is omitted; multi-codec strings show the first codec only.
+    assert "UNKNOWN" not in _quality_badge(128, "UNKNOWN")
+    assert _quality_badge(128, "AAC,H.264") == _quality_badge(128, "AAC")
+    assert "aac" in _quality_badge(128, "aac, h.264").lower()
+    assert "H.264" not in _quality_badge(128, "AAC,H.264")
+
+
+def test_truncate_measures_terminal_cells():
+    from rich.cells import cell_len
+
+    from radio_ps.ui.cli_ui import _truncate
+
+    assert cell_len(_truncate("日本" * 20, 10)) <= 10
+    assert _truncate("日本日本", 5) == "日本…"
+    assert _truncate("日本日本", 4) == "日…"
+    assert _truncate("abc", 10) == "abc"
+    assert _truncate("abcdef", 4) == "abc…"
+
+
+def test_kannada_name_renders_in_table(cli):
+    cli._stations = [
+        {
+            "name": "ఫేవరిట్ ರೇಡಿಯೋ ಕನ್ನಡ",
+            "url": "http://k.example/live",
+            "country": "India",
+            "bitrate": 128,
+            "codec": "AAC,H.264",
+        }
+    ]
+    c = _capture(cli, width=80)
+    cli._list_stations()
+    out = _plain(c.file.getvalue())
+    assert "128k" in out and "AAC" in out
 
 
 def test_mute_does_not_crash(cli):
