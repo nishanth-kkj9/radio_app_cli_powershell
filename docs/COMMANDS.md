@@ -20,7 +20,7 @@ This page expands the quick reference in `README.md`. The command dispatcher in 
 
 | Command | Behavior |
 |---|---|
-| `s <query>` | Search Radio Browser by station name/query |
+| `s <query>` | Search Radio Browser by station name; `country:IN`, `lang:hindi`, `tag:news` add filters |
 | `cat <name>` | Select a category by key |
 | `cat <number>` | Select a category by displayed position |
 | `cat favorites` | Show saved favorites |

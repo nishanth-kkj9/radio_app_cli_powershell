@@ -11,6 +11,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- `s` accepts Radio Browser filters: `s jazz country:IN lang:hindi tag:news`
+  (`country:`/`countrycode:` → country code, `lang:`/`language:` → language,
+  `tag:` → tag); other `key:value` words stay in the name query.
 - `buffer <1-30>` sets VLC's network buffer in seconds (default 3) for
   stuttering streams; it is saved in the session and used for the next play
   and every reconnect.

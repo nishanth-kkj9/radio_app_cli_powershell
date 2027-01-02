@@ -1169,7 +1169,7 @@ def test_search_failure_reports_connection_error(cli, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("network down")
 
-    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", boom)
+    monkeypatch.setattr("radio_ps.ui.cli_ui.search_stations", boom)
     c = _capture(cli)
     cli._dispatch("s jazz")
     out = _plain(c.file.getvalue())
@@ -1187,7 +1187,7 @@ def test_search_real_fetch_reports_connection_error(cli, monkeypatch):
             raise api.requests.exceptions.ConnectionError("offline")
 
     monkeypatch.setattr(api, "_get_session", lambda: DownSession())
-    monkeypatch.setattr(ui_mod, "fetch_stations", api.fetch_stations)
+    monkeypatch.setattr(ui_mod, "search_stations", api.search_stations)
     c = _capture(cli)
     cli._dispatch("s jazz")
     out = _plain(c.file.getvalue())
@@ -1363,7 +1363,7 @@ def test_ctrl_c_during_command_cancels_not_quits(cli, monkeypatch):
             raise KeyboardInterrupt
         return []
 
-    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", interrupted)
+    monkeypatch.setattr("radio_ps.ui.cli_ui.search_stations", interrupted)
     typed = iter(["s jazz", "s jazz", "q"])
     c = _capture(cli)
     monkeypatch.setattr(cli._console, "input", lambda *a, **k: next(typed))
@@ -1467,7 +1467,7 @@ def test_paging_global_number_plays_from_any_page(cli):
 def test_paging_resets_on_category_search_and_sort(cli, monkeypatch):
     cli._stations = [{"name": f"S{i:02d}", "url": f"http://x/{i}"} for i in range(1, 56)]
     cli._page = 2
-    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", lambda q, limit=30: cli._stations)
+    monkeypatch.setattr("radio_ps.ui.cli_ui.search_stations", lambda **kw: cli._stations)
     cli._dispatch("sort name")
     assert cli._page == 0
     cli._page = 2
@@ -1481,11 +1481,11 @@ def test_paging_resets_on_category_search_and_sort(cli, monkeypatch):
 def test_search_requests_up_to_100_results(cli, monkeypatch):
     seen = []
 
-    def fake(q, limit=30):
-        seen.append(limit)
+    def fake(**kw):
+        seen.append(kw.get("limit"))
         return []
 
-    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", fake)
+    monkeypatch.setattr("radio_ps.ui.cli_ui.search_stations", fake)
     cli._dispatch("s jazz")
     assert seen == [100]
 
@@ -1621,6 +1621,42 @@ def test_did_you_mean_for_typos(cli):
     cli._dispatch("zzzzzz")
     out = _plain(c.file.getvalue())
     assert "Unknown command: zzzzzz" in out and "Did you mean" not in out
+
+
+def test_parse_search_extracts_known_filters():
+    from radio_ps.ui.cli_ui import parse_search
+
+    assert parse_search(["jazz", "country:IN", "lang:hindi", "tag:news"]) == {
+        "name": "jazz",
+        "countrycode": "IN",
+        "language": "hindi",
+        "tag": "news",
+    }
+    assert parse_search(["Radio", "1:", "Hits"]) == {"name": "Radio 1: Hits"}
+    assert parse_search(["foo:bar", "jazz"]) == {"name": "foo:bar jazz"}
+    assert parse_search([]) == {"name": ""}
+
+
+def test_search_with_filters_uses_search_stations(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+
+    seen = {}
+
+    def fake(**kwargs):
+        seen.update(kwargs)
+        return [{"name": "Hit", "url": "http://h.example/stream"}]
+
+    monkeypatch.setattr(ui_mod, "search_stations", fake)
+    c = _capture(cli)
+    cli._dispatch("s jazz country:IN lang:hindi tag:news")
+    assert seen == {
+        "name": "jazz",
+        "countrycode": "IN",
+        "language": "hindi",
+        "tag": "news",
+        "limit": 100,
+    }
+    assert "Hit" in _plain(c.file.getvalue())
 
 
 def test_sleep_restart_reports_restarted(cli, monkeypatch):

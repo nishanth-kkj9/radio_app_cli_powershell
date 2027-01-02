@@ -170,7 +170,7 @@ def data_dir(tmp_path, monkeypatch):
 @pytest.fixture()
 def cli(data_dir, monkeypatch):
     """RadioCLI wired to a fake VLC player and stubbed network calls."""
-    monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_stations", lambda q, limit=30: [])
+    monkeypatch.setattr("radio_ps.ui.cli_ui.search_stations", lambda **kw: [])
     monkeypatch.setattr("radio_ps.ui.cli_ui.fetch_category", lambda c, **kw: [])
     monkeypatch.setattr("radio_ps.ui.cli_ui.preload_categories", lambda: None)
     monkeypatch.setattr("radio_ps.ui.cli_ui.refresh_categories", lambda: None)

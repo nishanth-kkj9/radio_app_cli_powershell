@@ -39,7 +39,7 @@ from rich import box
 from radio_ps import __version__
 from radio_ps.core.config import CATEGORIES
 from radio_ps.core.player import RadioPlayer
-from radio_ps.core.api import fetch_stations, register_click
+from radio_ps.core.api import register_click, search_stations
 from radio_ps.services.station_service import (
     fetch_category,
     preload_categories,
@@ -323,6 +323,34 @@ def _suggest_command(cmd: str) -> str | None:
             if len(name) >= 2 and sorted(name) == sorted_cmd:
                 return name
     return None
+
+
+_SEARCH_FILTER_KEYS = {
+    "country": "countrycode",
+    "countrycode": "countrycode",
+    "lang": "language",
+    "language": "language",
+    "tag": "tag",
+}
+
+
+def parse_search(args: list[str]) -> dict[str, str]:
+    """Turn `s` arguments into Radio Browser search filters.
+
+    Recognised `key:value` words become filters (`country:IN` -> countrycode,
+    `lang:hindi` -> language, `tag:news` -> tag); every other word stays part
+    of the station-name query (so `Radio 1: Hits` keeps the colon word).
+    """
+    filters: dict[str, str] = {}
+    name_words: list[str] = []
+    for word in args:
+        key, sep, value = word.partition(":")
+        mapped = _SEARCH_FILTER_KEYS.get(key.lower()) if sep else None
+        if mapped and value:
+            filters[mapped] = value
+        else:
+            name_words.append(word)
+    return {"name": " ".join(name_words), **filters}
 
 
 def _match_preset(token: str, presets: dict) -> str | None:
@@ -1153,11 +1181,12 @@ class RadioCLI:
 
     def _cmd_search(self, args: list[str]) -> None:
         query = " ".join(args)
+        filters = parse_search(args)
         try:
             with self._console.status(
                 f"[cyan]Searching for '{_esc(query)}'…[/cyan]", spinner="dots"
             ):
-                results = fetch_stations(query, limit=_SEARCH_LIMIT)
+                results = search_stations(limit=_SEARCH_LIMIT, **filters)
         except Exception as e:
             log(f"Search failed: {e}", "warning")
             self._console.print(
@@ -1612,7 +1641,7 @@ class RadioCLI:
             (
                 "Browse",
                 [
-                    ("s <query>", "Search Radio Browser"),
+                    ("s <query> [filters]", "Search; filters: country:IN lang:hindi tag:news"),
                     ("cat", "List categories"),
                     ("cat <name|#>", "Switch category"),
                     ("ls", "Redraw station list"),

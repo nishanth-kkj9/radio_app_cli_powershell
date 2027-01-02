@@ -52,6 +52,7 @@ FIXTURE = [
 ]
 # Patch network everywhere it is imported
 ui_mod.fetch_stations = lambda q, limit=30: [dict(s) for s in FIXTURE]
+ui_mod.search_stations = lambda **kwargs: [dict(s) for s in FIXTURE]
 ss_mod.search_stations = lambda **kwargs: [dict(s) for s in FIXTURE]
 
 results = []
