@@ -89,6 +89,7 @@ python -m radio_ps                # Top Charts
 python -m radio_ps -c jazz        # specific category
 python -m radio_ps --check        # diagnose VLC, storage, and data files
 python -m radio_ps --check --online  # also test Radio Browser API reachability
+python -m radio_ps --no-resume    # do not resume the last station
 radio
 radio --version
 radio --check
@@ -298,7 +299,7 @@ PowerShell / Windows Terminal
 
 ````
 
-Entry points: `python -m radio_ps [-c category] [--check [--online]] [--version]` and the
+Entry points: `python -m radio_ps [-c category] [--check [--online]] [--no-resume] [--version]` and the
 console script `radio` (installed by `pip install -e .`).
 
 ### Why python-vlc instead of cvlc + RC socket?

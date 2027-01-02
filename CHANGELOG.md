@@ -5,6 +5,8 @@ All notable user-facing changes are documented here. Implementation-only commits
 ## [Unreleased]
 
 ### Added
+- Startup now announces the resumed last station (`Resumed: <name>`), and
+  `--no-resume` skips resuming it.
 - VLC is auto-detected from the Windows registry, `PATH`, or standard install
   folders, so installs on any drive (e.g. `E:\program_files\VLC`) work.
 - `--check` now diagnoses VLC, writable data/cache, and saved JSON files;

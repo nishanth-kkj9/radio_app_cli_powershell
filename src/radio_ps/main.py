@@ -229,6 +229,11 @@ Examples:
         help="With --check, also test Radio Browser API reachability",
     )
     parser.add_argument(
+        "--no-resume",
+        action="store_true",
+        help="Do not resume the last played station on startup",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"PowerShell Radio Pro {__version__}",
@@ -251,7 +256,7 @@ Examples:
         print(f"\nStartup error: {e}")
         print("Run:  python -m radio_ps --check  to diagnose\n")
         sys.exit(1)
-    app.run(start_category=args.category)
+    app.run(start_category=args.category, resume=not args.no_resume)
 
 
 if __name__ == "__main__":

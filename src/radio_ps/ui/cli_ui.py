@@ -221,7 +221,7 @@ class RadioCLI:
         self._sleep_cancel = threading.Event()
         self._start_time: float | None = None
 
-    def run(self, start_category: str | None = None) -> None:
+    def run(self, start_category: str | None = None, resume: bool = True) -> None:
         self._init_player()
         self._load_data()
         requested = start_category or "top"
@@ -234,7 +234,8 @@ class RadioCLI:
                 f"[yellow]Unknown category '{_esc(requested)}' — starting with top[/yellow]"
             )
         self._fetch_initial(cat)
-        self._resume_session()
+        if resume:
+            self._resume_session()
         self._cmd_loop()
 
     # ── Init ────────────────────────────────────────────────────────────────────
@@ -272,6 +273,10 @@ class RadioCLI:
         self._last_station = last
         if self._player.play(url):
             self._start_time = time.time()
+            name = _clean_name(last.get("name") or url)
+            self._console.print(
+                f"[green]Resumed: {_esc(name)}[/green]  [dim](type 'stop' to stop)[/dim]"
+            )
         else:
             log(f"Could not resume last station: {url}", "warning")
 

@@ -109,8 +109,12 @@ python -m radio_ps
 python -m radio_ps --category jazz
 python -m radio_ps -c hindi
 python -m radio_ps --check
+python -m radio_ps --no-resume
 python -m radio_ps --version
 ```
+
+On startup the last played station is resumed and announced
+(`Resumed: <name>`). Pass `--no-resume` to *start without* resuming it.
 
 The launcher adds equivalent convenience options:
 

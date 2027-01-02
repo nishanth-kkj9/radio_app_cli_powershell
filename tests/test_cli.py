@@ -1061,6 +1061,33 @@ def test_recording_failed_detects_recorder_error(cli):
     assert "Recording" in _plain(c.file.getvalue())
 
 
+def test_run_announces_resumed_station(cli):
+    """B5: resuming the last station must be visible, not silent."""
+    from radio_ps.utils.storage import save_session
+
+    save_session(70, {"name": "A", "url": "http://a.example/stream"})
+    cli._fetch_initial = lambda cat: None
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._cmd_loop = lambda: None
+    c = _capture(cli)
+    cli.run("top")
+    out = _plain(c.file.getvalue())
+    assert "Resumed: A" in out
+    assert cli._player.get_current_url() == "http://a.example/stream"
+
+
+def test_run_no_resume_skips_last_station(cli):
+    from radio_ps.utils.storage import save_session
+
+    save_session(70, {"name": "A", "url": "http://a.example/stream"})
+    cli._fetch_initial = lambda cat: None
+    cli._stations = [{"name": "A", "url": "http://a.example/stream"}]
+    cli._cmd_loop = lambda: None
+    _capture(cli)
+    cli.run("top", resume=False)
+    assert cli._player.get_current_url() is None
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 
