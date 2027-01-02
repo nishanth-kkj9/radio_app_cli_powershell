@@ -25,6 +25,8 @@ from radio_ps.core.config import (
     HEALTH_INTERVAL,
     MAX_RECONNECT,
     RECONNECT_DELAYS,
+    SLOW_RETRY_SECONDS,
+    SLOW_RETRY_LIMIT,
 )
 from radio_ps.core.equalizer import Equalizer
 from radio_ps.core.vlc_locator import find_vlc_dir
@@ -147,6 +149,7 @@ class RadioPlayer:
         self._reconnect_count = 0
         self._play_start = 0.0
         self._play_attempt = 0
+        self._played_since_play = False  # stream reached Playing since play()
 
         self._vlc_lock = threading.RLock()
         self._reconnect_lock = threading.Lock()
@@ -212,6 +215,7 @@ class RadioPlayer:
             log(f"Stream recovered after {self._reconnect_count} attempt(s)", "info")
         self._reconnect_count = 0
         self.reconnecting = False
+        self._played_since_play = True
         # Runs on a VLC thread: the callback must not call libvlc.
         if self._on_playing_cb:
             url = self._current_url
@@ -240,6 +244,7 @@ class RadioPlayer:
             self._current_url = url
             self._reconnect_count = 0
             self.reconnecting = False
+            self._played_since_play = False
             self._play_start = time.time()
             self._monitor_gen += 1
             self._play_attempt += 1
@@ -274,6 +279,7 @@ class RadioPlayer:
             self._player.stop()
         self._current_url = None
         self._reconnect_count = 0
+        self._played_since_play = False
         self._monitor_gen += 1
 
     # ── Pause / Resume ────────────────────────────────────────────────────────
@@ -345,6 +351,23 @@ class RadioPlayer:
 
     # ── Recovery ──────────────────────────────────────────────────────────────
 
+    def _wait_interruptible(self, seconds: float, gen: int, url: str) -> bool:
+        """Wait in slices of at most 1s; False if the wait was cancelled.
+
+        Slicing lets stop() or a new play() cut a long reconnect wait short:
+        the generation changes on stop/play, and the next slice sees it.
+        """
+        remaining = float(seconds)
+        while remaining > 0:
+            if self._intentional_stop or self._current_url != url or self._monitor_gen != gen:
+                return False
+            slice_s = min(1.0, remaining)
+            time.sleep(slice_s)
+            remaining -= slice_s
+        return not (
+            self._intentional_stop or self._current_url != url or self._monitor_gen != gen
+        )
+
     def _recover_playback(self, reason: str) -> None:
         if self._intentional_stop or not self._current_url:
             return
@@ -363,21 +386,32 @@ class RadioPlayer:
                 attempt = self._reconnect_count
 
             if attempt > MAX_RECONNECT:
-                log(f"{reason} — max reconnect attempts reached", "error")
-                with self._vlc_lock:
-                    if self._current_url != url or self._monitor_gen != gen:
-                        return
-                    self.stop()
-                if self._on_failure and url:
-                    self._on_failure(url)
+                slow_attempt = attempt - MAX_RECONNECT
+                # A stream that already played keeps retrying slowly; one that
+                # never played is dead and fails as before.
+                if not self._played_since_play or slow_attempt > SLOW_RETRY_LIMIT:
+                    log(f"{reason} — max reconnect attempts reached", "error")
+                    with self._vlc_lock:
+                        if self._current_url != url or self._monitor_gen != gen:
+                            return
+                        self.stop()
+                    if self._on_failure and url:
+                        self._on_failure(url)
+                    return
+                delay = SLOW_RETRY_SECONDS
+                log(
+                    f"{reason} — slow retry in {delay}s "
+                    f"(attempt {attempt}/{MAX_RECONNECT + SLOW_RETRY_LIMIT})",
+                    "warning",
+                )
+            else:
+                delay = RECONNECT_DELAYS[min(attempt - 1, len(RECONNECT_DELAYS) - 1)]
+                log(
+                    f"{reason} — reconnecting in {delay}s (attempt {attempt}/{MAX_RECONNECT})",
+                    "warning",
+                )
+            if not self._wait_interruptible(delay, gen, url):
                 return
-
-            delay = RECONNECT_DELAYS[min(attempt - 1, len(RECONNECT_DELAYS) - 1)]
-            log(
-                f"{reason} — reconnecting in {delay}s (attempt {attempt}/{MAX_RECONNECT})",
-                "warning",
-            )
-            time.sleep(delay)
 
             with self._vlc_lock:
                 if self._intentional_stop or self._current_url != url or self._monitor_gen != gen:
@@ -400,8 +434,11 @@ class RadioPlayer:
 
         finally:
             # reconnecting flag is cleared by _on_vlc_playing or if we gave up
+            gave_up = self._reconnect_count > MAX_RECONNECT + SLOW_RETRY_LIMIT or (
+                self._reconnect_count > MAX_RECONNECT and not self._played_since_play
+            )
             if (
-                self._reconnect_count > MAX_RECONNECT
+                gave_up
                 or self._monitor_gen != gen
                 or self._current_url != url
                 or self._intentional_stop

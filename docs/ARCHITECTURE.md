@@ -89,7 +89,7 @@ VLC callbacks observe `Playing`, `Buffering`, `EncounteredError`, and `EndReache
 
 ### Recovery
 
-Recovery is bounded by `MAX_RECONNECT` and uses `[2, 4, 8, 16, 30]` second delays. A successful `Playing` event resets the reconnect counter. When the limit is exhausted, the player stops and invokes the permanent-failure callback supplied by the UI.
+Recovery is bounded by `MAX_RECONNECT` and uses `[2, 4, 8, 16, 30]` second delays. A successful `Playing` event resets the reconnect counter. If the stream had already reached `Playing` since the last `play()`, it then continues with slow retries (`SLOW_RETRY_SECONDS` = 60 s apart, up to `SLOW_RETRY_LIMIT` = 30 more) while the state shows `reconnecting`; a stream that never played fails immediately after the fast attempts. Waits are sliced to at most one second so `stop` or playing another station cancels them at once. When retries are finally used up, the player stops and invokes the permanent-failure callback supplied by the UI.
 
 ### Shutdown
 

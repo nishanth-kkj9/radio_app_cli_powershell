@@ -36,6 +36,10 @@ VLC_INSTANCE_ARGS = [
 HEALTH_INTERVAL = 8  # seconds between health checks
 MAX_RECONNECT = 5
 RECONNECT_DELAYS = [2, 4, 8, 16, 30]  # seconds per attempt
+# A stream that already reached Playing keeps retrying slowly after the fast
+# attempts are used up (network outages can last for minutes).
+SLOW_RETRY_SECONDS = 60
+SLOW_RETRY_LIMIT = 30
 
 # ── Cache / refresh ────────────────────────────────────────────────────────
 CACHE_TTL = 600  # 10 min

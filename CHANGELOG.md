@@ -11,6 +11,11 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Changed
+- A stream that was playing no longer gives up after ~1 minute of retries:
+  after the five fast reconnect attempts it keeps retrying every 60 s (up to
+  30 times) with the state shown as `reconnecting`. Streams that never started
+  still fail after the fast attempts, and a `stop` or new `p <n>` cancels a
+  pending wait immediately.
 - Category discovery now uses Radio Browser's real filters instead of name
   searches: `top` is the most-clicked stations in India first then worldwide;
   `hindi` and `kannada` use `language=`/`tag=`/`name=` queries (with 100 results

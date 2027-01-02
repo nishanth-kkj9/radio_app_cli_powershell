@@ -621,6 +621,134 @@ def test_reconnect_uses_attempt_delay(cli, monkeypatch):
     assert player.reconnecting is False
 
 
+def test_previously_playing_stream_gets_slow_retries(cli, monkeypatch):
+    """Task 26: a stream that reached Playing keeps retrying slowly."""
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    player.play("http://a.example/stream")  # fake fires Playing -> stream is confirmed
+    player._player.fire_playing = False  # reconnect attempts do not re-confirm
+    monkeypatch.setattr(player_mod, "RECONNECT_DELAYS", [0.01])
+    monkeypatch.setattr(player_mod, "MAX_RECONNECT", 2)
+    monkeypatch.setattr(player_mod, "SLOW_RETRY_SECONDS", 0.1)
+    monkeypatch.setattr(player_mod, "SLOW_RETRY_LIMIT", 3)
+    sleeps = []
+    monkeypatch.setattr(player_mod.time, "sleep", lambda s: sleeps.append(s))
+    failures = []
+    player._on_failure = failures.append
+
+    for _ in range(5):  # 2 fast + 3 slow retries
+        player._recover_playback("test")
+
+    assert player.get_current_url() == "http://a.example/stream"
+    assert failures == []
+    assert player.reconnecting is True
+
+    player._recover_playback("test")  # retries are now used up
+    assert player.get_current_url() is None
+    assert failures == ["http://a.example/stream"]
+
+
+def test_stream_that_never_played_fails_without_slow_retries(cli, monkeypatch):
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    player._player.fire_playing = False  # never reaches Playing
+    player.play("http://a.example/stream")
+    monkeypatch.setattr(player_mod, "RECONNECT_DELAYS", [0.01])
+    monkeypatch.setattr(player_mod, "MAX_RECONNECT", 2)
+    sleeps = []
+    monkeypatch.setattr(player_mod.time, "sleep", lambda s: sleeps.append(s))
+    failures = []
+    player._on_failure = failures.append
+
+    for _ in range(3):
+        player._recover_playback("test")
+
+    assert failures == ["http://a.example/stream"]
+    assert len(sleeps) == 2  # only the two fast attempts
+
+
+def test_slow_wait_cancelled_at_once_by_stop_or_switch(cli, monkeypatch):
+    import threading
+
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    player.play("http://a.example/stream")
+    player._player.fire_playing = False
+    monkeypatch.setattr(player_mod, "MAX_RECONNECT", 0)
+    monkeypatch.setattr(player_mod, "SLOW_RETRY_SECONDS", 60)
+    monkeypatch.setattr(player_mod, "SLOW_RETRY_LIMIT", 30)
+    slices = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_sleep(seconds):
+        slices.append(seconds)
+        if len(slices) == 1:
+            entered.set()
+            release.wait(2)
+
+    monkeypatch.setattr(player_mod.time, "sleep", fake_sleep)
+    t = threading.Thread(target=player._recover_playback, args=("test",), daemon=True)
+    t.start()
+    try:
+        assert entered.wait(2)
+        player.stop()
+        release.set()
+        t.join(2)
+    finally:
+        release.set()
+        t.join(2)
+
+    assert not t.is_alive()
+    assert player.get_current_url() is None
+    assert slices and all(s <= 1.0 for s in slices)  # slices of at most 1 second
+    assert len(slices) <= 2  # left the wait right after stop()
+
+
+def test_slow_wait_cancelled_at_once_by_switching_station(cli, monkeypatch):
+    import threading
+
+    import radio_ps.core.player as player_mod
+
+    player = cli._player
+    cli._stations = [
+        {"name": "A", "url": "http://a.example/stream"},
+        {"name": "B", "url": "http://b.example/stream"},
+    ]
+    cli._dispatch("p 1")
+    player._player.fire_playing = False
+    monkeypatch.setattr(player_mod, "MAX_RECONNECT", 0)
+    monkeypatch.setattr(player_mod, "SLOW_RETRY_SECONDS", 60)
+    slices = []
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_sleep(seconds):
+        slices.append(seconds)
+        if len(slices) == 1:
+            entered.set()
+            release.wait(2)
+
+    monkeypatch.setattr(player_mod.time, "sleep", fake_sleep)
+    t = threading.Thread(target=player._recover_playback, args=("test",), daemon=True)
+    t.start()
+    try:
+        assert entered.wait(2)
+        cli._dispatch("p 2")  # switch station while the slow wait is in progress
+        release.set()
+        t.join(2)
+    finally:
+        release.set()
+        t.join(2)
+
+    assert not t.is_alive()
+    assert player.get_current_url() == "http://b.example/stream"
+    assert len(slices) <= 2
+
+
 def test_health_check_recovers_stalled_opening(monkeypatch):
     import threading
 
