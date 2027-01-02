@@ -292,6 +292,27 @@ def search_stations(
     return stations
 
 
+def stations_by_uuid(uuids: list[str]) -> list[dict]:
+    """Look up stations by their Radio Browser uuids (for `fav refresh`).
+
+    Returns mapped station dicts for the uuids that still exist; missing ones
+    are simply absent from the result. Raises RadioBrowserError when no mirror
+    is reachable.
+    """
+    clean = [u for u in (uuids or []) if isinstance(u, str) and u]
+    if not clean:
+        return []
+    data = _get("/json/stations/byuuid", {"uuids": ",".join(clean), "hidebroken": "true"})
+    out = []
+    for s in data:
+        if not isinstance(s, dict):
+            continue
+        mapped = _map_station(s)
+        if mapped:
+            out.append(mapped)
+    return out
+
+
 def fetch_stations(query: str, limit: int = 30) -> list[dict]:
     """Search stations by name; return sanitized list of station dicts.
 

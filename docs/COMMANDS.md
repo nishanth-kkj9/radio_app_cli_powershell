@@ -42,6 +42,9 @@ is running are not logged. Consecutive duplicates are skipped.
 | `lucky [tag]` | Play a random station (optionally by tag); retries up to 3 picks that fail to start |
 | `block [n]` | Block the station by number (or the current one): hidden from categories, search and `lucky` |
 | `blocked` | List blocked stations |
+| `fav refresh` | Refresh favorite URLs by station ID; marks gone stations (never deletes) |
+| `fav move <from> <to>` | Reorder favorites |
+| `undo` | Restore the last removed/moved favorite |
 | `unblock <n>` | Remove a blocked station |
 | `sort name` | Alphabetical station sort |
 | `sort bitrate` | Sort by bitrate |
@@ -55,6 +58,15 @@ Lists are paged at 20 stations per page (caption shows `Page 1/3 · 55 stations 
 ## Favorites and audio
 
 `f <n>` toggles the selected station in the favorites collection and persists the result to `favorites.json`.
+
+```text
+fav refresh              # look up saved stations by stationuuid; update moved URLs, mark gone ones
+fav move <from> <to>     # reorder favorites (1-based positions)
+undo                     # undo the last removed or reordered favorite
+```
+
+`fav refresh` never deletes a favorite: a station that no longer exists in
+Radio Browser is kept and marked `gone`.
 
 `v <0-100>` clamps the requested value to the player range and updates libVLC volume.
 

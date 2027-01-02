@@ -145,6 +145,9 @@ app does not probe stream URLs itself.
 | `lucky [tag]`               | Play a random station (retries failed picks)     |
 | `block [n]` / `unblock <n>` | Hide / restore a station                         |
 | `blocked`                   | List blocked stations                            |
+| `fav refresh`               | Update favorite URLs; mark gone ones             |
+| `fav move <from> <to>`      | Reorder favorites                                |
+| `undo`                      | Restore the last removed/moved favorite          |
 
 ### Browse
 

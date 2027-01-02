@@ -938,6 +938,30 @@ def test_indian_categories_put_india_first(data_dir, monkeypatch):
     assert [s["name"] for s in out] == ["India FM", "Foreign"]
 
 
+def test_stations_by_uuid_requests_byuuid_endpoint(monkeypatch):
+    from radio_ps.core import api
+
+    calls = []
+
+    def fake_get(path, params, timeout=None):
+        calls.append((path, dict(params)))
+        return [
+            {
+                "stationuuid": "u1",
+                "name": "One",
+                "url": "https://new.example/stream",
+            }
+        ]
+
+    monkeypatch.setattr(api, "_get", fake_get)
+    out = api.stations_by_uuid(["u1", "u2"])
+    assert calls[0][0] == "/json/stations/byuuid"
+    assert calls[0][1]["uuids"] == "u1,u2"
+    assert [s["stationuuid"] for s in out] == ["u1"]
+    assert api.stations_by_uuid([]) == []
+    assert len(calls) == 1  # empty list performs no request
+
+
 def test_fetch_stations_skips_non_dict_records(monkeypatch):
     from radio_ps.core import api
 

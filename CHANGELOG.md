@@ -11,6 +11,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- Favorites upkeep: `fav refresh` looks stations up by `stationuuid` (new
+  `api.stations_by_uuid`), updates stream URLs and marks stations that are
+  gone without deleting them; `fav move <from> <to>` reorders favorites and
+  `undo` restores the last removed or reordered favorite.
 - The PC is kept awake while a station is playing (Windows
   `SetThreadExecutionState` from one dedicated worker thread); released on
   pause, stop, permanent failure and exit.

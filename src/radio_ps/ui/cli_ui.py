@@ -43,7 +43,7 @@ from rich import box
 from radio_ps import __version__
 from radio_ps.core.config import CATEGORIES
 from radio_ps.core.player import RadioPlayer
-from radio_ps.core.api import is_safe_url, register_click, search_stations
+from radio_ps.core.api import is_safe_url, register_click, search_stations, stations_by_uuid
 from radio_ps.services.station_service import (
     fetch_category,
     preload_categories,
@@ -272,6 +272,7 @@ _COMMAND_NAMES = (
     "m",
     "buffer",
     "f",
+    "fav",
     "eq",
     "history",
     "like",
@@ -283,6 +284,7 @@ _COMMAND_NAMES = (
     "block",
     "blocked",
     "unblock",
+    "undo",
     "record",
     "stoprec",
     "stop",
@@ -445,6 +447,7 @@ class RadioCLI:
         self._history: list[dict] = []
         self._history_loaded = False
         self._blocked: list[str] = []
+        self._fav_undo: list[tuple] = []
         self._click_reported_url: str | None = None
         self._recording = False
         self._recording_path = None
@@ -1490,9 +1493,9 @@ class RadioCLI:
             self._cmd_mute()
         elif cmd == "buffer":
             self._cmd_buffer(args)
-        elif cmd == "f" and args:
+        elif cmd in ("f", "fav") and args:
             self._cmd_fav(args)
-        elif cmd == "f":
+        elif cmd in ("f", "fav"):
             self._toggle_fav()
         elif cmd == "eq" and args:
             self._cmd_eq(args)
@@ -1506,6 +1509,8 @@ class RadioCLI:
             self._cmd_import(args)
         elif cmd == "history":
             self._cmd_history(args)
+        elif cmd == "undo":
+            self._cmd_undo()
         elif cmd == "block":
             self._cmd_block(args)
         elif cmd == "blocked":
@@ -1752,7 +1757,18 @@ class RadioCLI:
             keep_awake(True)
             self._console.print("[green]▶ Resumed[/green]")
 
+    def _remember_undo(self, action: tuple) -> None:
+        """Push an undo record (kept in memory for the session)."""
+        self._fav_undo.append(action)
+        self._fav_undo = self._fav_undo[-20:]
+
     def _cmd_fav(self, args: list[str]) -> None:
+        if args and args[0].lower() == "refresh":
+            self._cmd_fav_refresh()
+            return
+        if args and args[0].lower() == "move":
+            self._cmd_fav_move(args[1:])
+            return
         try:
             idx = int(args[0]) - 1
             if 0 <= idx < len(self._stations):
@@ -1761,18 +1777,116 @@ class RadioCLI:
                 hint = f"1-{len(self._stations)}" if self._stations else "load stations first"
                 self._console.print(f"[red]Invalid station number[/red] [dim]Use {hint}.[/dim]")
         except ValueError:
-            self._console.print("[red]Invalid number[/red] [dim]Usage: f <n>[/dim]")
+            self._console.print(
+                "[red]Invalid number[/red] "
+                "[dim]Usage: f <n> | fav refresh | fav move <from> <to>[/dim]"
+            )
+
+    def _cmd_fav_move(self, args: list[str]) -> None:
+        if len(args) < 2:
+            self._console.print("[red]Usage: fav move <from> <to>[/red]")
+            return
+        try:
+            src = int(args[0]) - 1
+            dst = int(args[1]) - 1
+        except ValueError:
+            self._console.print("[red]Usage: fav move <from> <to>[/red]")
+            return
+        favs = self._favorites
+        if not (0 <= src < len(favs) and 0 <= dst < len(favs)) or src == dst:
+            hint = f"1-{len(favs)}" if favs else "no favorites"
+            self._console.print(f"[red]Invalid position[/red] [dim]Use {hint}.[/dim]")
+            return
+        before = list(favs)
+        station = favs.pop(src)
+        favs.insert(dst, station)
+        save_favorites(favs)
+        self._remember_undo(("order", before))
+        label = _esc(station.get("name") or station.get("url") or "station")
+        self._console.print(f"[green]Moved {label} to position {dst + 1}[/green]")
+        if self._category == "favorites":
+            self._stations = self._favorites.copy()
+            self._sync_current()
+            self._list_stations()
+
+    def _cmd_fav_refresh(self) -> None:
+        uuids = [f.get("stationuuid") for f in self._favorites]
+        ids = [u for u in uuids if u]
+        if not self._favorites:
+            self._console.print("[dim]No favorites to refresh.[/dim]")
+            return
+        if not ids:
+            self._console.print(
+                "[yellow]None of your favorites has a station ID to refresh[/yellow] "
+                "[dim](IDs were added in v2; re-add them with f to record one).[/dim]"
+            )
+            return
+        try:
+            with self._console.status("[cyan]Refreshing favorites…[/cyan]", spinner="dots"):
+                fresh = stations_by_uuid(ids)
+        except Exception as e:
+            self._console.print(f"[red]Refresh failed: {_esc(e)}[/red]")
+            return
+        by_uuid = {s.get("stationuuid"): s for s in fresh}
+        changed = 0
+        marked = []
+        for fav in self._favorites:
+            uid = fav.get("stationuuid")
+            if not uid:
+                continue
+            new = by_uuid.get(uid)
+            if new is None:
+                fav["gone"] = True
+                marked.append(fav.get("name") or uid)
+            else:
+                fav.pop("gone", None)
+                if new.get("url") and new.get("url") != fav.get("url"):
+                    fav["url"] = new["url"]
+                    changed += 1
+                for key in ("name", "country", "tags", "bitrate", "votes", "codec", "logo"):
+                    if key in new and new[key] not in (None, ""):
+                        fav[key] = new[key]
+        save_favorites(self._favorites)
+        self._console.print(
+            f"[green]Favorites refreshed: {changed} URL(s) updated[/green]"
+            + (f", {len(marked)} marked as gone" if marked else "")
+        )
+        if marked:
+            self._console.print(f"[yellow]Gone: {_esc(', '.join(marked))}[/yellow]")
+
+    def _cmd_undo(self) -> None:
+        if not self._fav_undo:
+            self._console.print("[dim]Nothing to undo[/dim]")
+            return
+        record = self._fav_undo.pop()
+        kind = record[0]
+        if kind == "remove":
+            _, station, index = record
+            self._favorites.insert(min(index, len(self._favorites)), station)
+            save_favorites(self._favorites)
+            label = _esc(station.get("name") or station.get("url") or "station")
+            self._console.print(f"[green]Restored to favorites: {label}[/green]")
+        elif kind == "order":
+            self._favorites = list(record[1])
+            save_favorites(self._favorites)
+            self._console.print("[green]Restored favorite order[/green]")
+        if self._category == "favorites":
+            self._stations = self._favorites.copy()
+            self._sync_current()
+            self._list_stations()
 
     def _toggle_station_fav(self, s: dict) -> None:
         """Add `s` to favorites, or remove it when already saved."""
         url = s.get("url")
         label = _esc(s.get("name") or url or "station")
-        if any(x.get("url") == url for x in self._favorites):
-            self._favorites = [x for x in self._favorites if x.get("url") != url]
-            save_favorites(self._favorites)
-            self._console.print(f"[yellow]Removed from favorites: {label}[/yellow]")
-        else:
-            self._add_fav(s)
+        for i, x in enumerate(self._favorites):
+            if x.get("url") == url:
+                removed = self._favorites.pop(i)
+                save_favorites(self._favorites)
+                self._remember_undo(("remove", removed, i))
+                self._console.print(f"[yellow]Removed from favorites: {label}[/yellow]")
+                return
+        self._add_fav(s)
 
     def _toggle_fav(self) -> None:
         idx = self._current_index()
@@ -2226,6 +2340,9 @@ class RadioCLI:
                     ("buffer <1-30>", "Network buffer in seconds (applies on next play)"),
                     ("f", "Toggle favorite for current station"),
                     ("f <n>", "Toggle favorite for station by number"),
+                    ("fav refresh", "Refresh favorite URLs; mark stations that are gone"),
+                    ("fav move <from> <to>", "Reorder favorites"),
+                    ("undo", "Undo the last removed/reordered favorite"),
                     ("eq [preset]", "Show EQ / apply preset (partial ok)"),
                     ("eq presets", "List EQ presets"),
                     ("eq custom …", "Set all 10 bands (-20…+20 dB)"),

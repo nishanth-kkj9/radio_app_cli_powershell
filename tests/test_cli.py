@@ -2205,6 +2205,91 @@ def test_keep_awake_follows_playback_state(cli, monkeypatch):
     assert calls[-1] is False
 
 
+def test_fav_refresh_updates_url_and_marks_missing(cli, monkeypatch):
+    import radio_ps.ui.cli_ui as ui_mod
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    favs = [
+        {"name": "One", "url": "http://old.example/stream", "stationuuid": "u1"},
+        {"name": "Gone", "url": "http://gone.example/stream", "stationuuid": "u2"},
+    ]
+    save_favorites(favs)
+    cli._favorites = load_favorites()
+    monkeypatch.setattr(
+        ui_mod,
+        "stations_by_uuid",
+        lambda uuids: [
+            {
+                "stationuuid": "u1",
+                "name": "One",
+                "url": "https://new.example/stream",
+            }
+        ],
+    )
+    c = _capture(cli)
+    cli._dispatch("fav refresh")
+    by_uuid = {f["stationuuid"]: f for f in cli._favorites}
+    assert by_uuid["u1"]["url"] == "https://new.example/stream"
+    assert by_uuid["u1"].get("gone") in (None, False)
+    assert by_uuid["u2"].get("gone") is True  # kept and marked, never deleted
+    assert "Gone" in _plain(c.file.getvalue()) or "gone" in _plain(c.file.getvalue()).lower()
+    assert len(load_favorites()) == 2
+
+
+def test_fav_move_reorders_and_undo_restores(cli):
+    from radio_ps.utils.storage import load_favorites, save_favorites
+
+    save_favorites(
+        [
+            {"name": "A", "url": "http://a.example/s"},
+            {"name": "B", "url": "http://b.example/s"},
+            {"name": "C", "url": "http://c.example/s"},
+        ]
+    )
+    cli._favorites = load_favorites()
+    cli._dispatch("fav move 3 1")
+    assert [f["name"] for f in cli._favorites] == ["C", "A", "B"]
+    assert [f["name"] for f in load_favorites()] == ["C", "A", "B"]
+    cli._dispatch("fav move 1 2")
+    assert [f["name"] for f in cli._favorites] == ["A", "C", "B"]
+
+    # Undo restores the previous order and position of the last moved item.
+    cli._dispatch("undo")
+    assert [f["name"] for f in cli._favorites] == ["C", "A", "B"]
+    assert [f["name"] for f in load_favorites()] == ["C", "A", "B"]
+
+
+def test_undo_restores_removed_favorite_at_its_position(cli):
+    from radio_ps.utils.storage import save_favorites
+
+    save_favorites(
+        [
+            {"name": "A", "url": "http://a.example/s"},
+            {"name": "B", "url": "http://b.example/s"},
+            {"name": "C", "url": "http://c.example/s"},
+        ]
+    )
+    cli._favorites = [
+        {"name": "A", "url": "http://a.example/s"},
+        {"name": "B", "url": "http://b.example/s"},
+        {"name": "C", "url": "http://c.example/s"},
+    ]
+    cli._stations = list(cli._favorites)
+    _capture(cli)
+    cli._dispatch("f 2")  # removes B (position 2)
+    assert [f["name"] for f in cli._favorites] == ["A", "C"]
+    c = _capture(cli)
+    cli._dispatch("undo")
+    assert [f["name"] for f in cli._favorites] == ["A", "B", "C"]
+    assert "Restored" in _plain(c.file.getvalue())
+
+
+def test_undo_with_nothing_to_undo(cli):
+    c = _capture(cli)
+    cli._dispatch("undo")
+    assert "Nothing to undo" in _plain(c.file.getvalue())
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 
