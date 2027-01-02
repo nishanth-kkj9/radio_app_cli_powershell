@@ -1490,6 +1490,50 @@ def test_search_requests_up_to_100_results(cli, monkeypatch):
     assert seen == [100]
 
 
+def test_toolbar_text_shows_live_state_and_follows_title_changes(cli):
+    """Task 15: bottom toolbar shows station, track title, elapsed, vol, REC, sleep."""
+    import vlc
+
+    assert cli._toolbar_text() == ""  # nothing playing
+    cli._stations = [{"name": "Jazz FM", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._player._media._meta[vlc.Meta.NowPlaying] = "Song One"
+    text = cli._toolbar_text()
+    assert "Jazz FM" in text and "Song One" in text
+    assert "vol 70" in text
+
+    cli._player._media._meta[vlc.Meta.NowPlaying] = "Song Two"
+    text = cli._toolbar_text()
+    assert "Song Two" in text and "Song One" not in text
+
+    cli._recording = True
+    assert "REC" in cli._toolbar_text()
+    cli._recording = False
+
+    class AliveThread:
+        def is_alive(self):
+            return True
+
+    cli._sleep_thread = AliveThread()
+    assert "sleep" in cli._toolbar_text()
+    cli._sleep_thread = None
+
+    cli._dispatch("stop")
+    assert cli._toolbar_text() == ""
+
+
+def test_toolbar_text_fits_width_with_cjk_title(cli):
+    import vlc
+    from rich.cells import cell_len
+
+    cli._stations = [{"name": "日本のラジオ", "url": "http://a.example/stream"}]
+    cli._dispatch("p 1")
+    cli._player._media._meta[vlc.Meta.NowPlaying] = "日本" * 60
+    text = cli._toolbar_text(width=40)
+    assert cell_len(text) <= 40
+    assert "\n" not in text and "\x1b" not in text
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

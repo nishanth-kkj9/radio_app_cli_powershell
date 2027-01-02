@@ -18,6 +18,9 @@ class _DummyApp:
     def _prompt(self):
         return "[cyan]top[/cyan] > "
 
+    def _toolbar_text(self):
+        return "▶ Jazz FM"
+
 
 def _completions(text):
     from prompt_toolkit.document import Document
@@ -90,6 +93,8 @@ def test_reader_uses_prompt_session_on_tty(monkeypatch, data_dir):
     assert reader() == "hello"
     assert "history" in created
     assert str(data_dir) in str(created["history"].filename)
+    # The live now-playing bar is the bottom toolbar, refreshed every second.
+    assert callable(created["bottom_toolbar"]) and created["refresh_interval"] == 1.0
     sent = created["prompt"][0].value
     assert "my-prompt" in sent
     # Rich markup was rendered to ANSI before being handed to prompt_toolkit.

@@ -11,6 +11,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   results instead of silently stopping at 40.
 
 ### Added
+- A live now-playing bar is shown below the prompt while a station plays
+  (`▶ Station · ♪ Track title · 0:42 · vol 70 · ● REC · ☾ sleep`), refreshed
+  every second by polling VLC metadata.
 - The input line now uses `prompt_toolkit` (new runtime dependency): `Tab`
   completes commands and `cat`/`eq`/`sort` values, `↑`/`↓` walks a persistent
   history (`history.txt` in the data directory), and messages printed from

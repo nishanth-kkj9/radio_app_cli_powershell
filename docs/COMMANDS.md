@@ -117,6 +117,7 @@ In a real terminal the input line is handled by `prompt_toolkit`:
 |---|---|
 | `Tab` | Complete the command, then `cat <category>`, `eq <preset>`, `sort <key>` values |
 | `↑` / `↓` | Walk through this input history (`history.txt` in the data directory) |
+| (footer) | Live now-playing bar: station, track title, elapsed, volume, REC, sleep |
 
 Messages printed from background threads (sleep timer, permanent stream
 failure) are drawn above the prompt instead of corrupting the input line.

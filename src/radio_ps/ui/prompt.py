@@ -163,11 +163,19 @@ def make_reader(app) -> Callable[[], str]:
     if not _is_tty():
         return lambda: app._console.input(app._prompt())
 
+    def toolbar() -> str:
+        try:
+            return app._toolbar_text()
+        except Exception:
+            return ""
+
     try:
         session = PromptSession(
             history=make_history(),
             completer=CommandCompleter(),
             complete_while_typing=False,
+            bottom_toolbar=toolbar,
+            refresh_interval=1.0,
         )
     except Exception:
         return lambda: app._console.input(app._prompt())

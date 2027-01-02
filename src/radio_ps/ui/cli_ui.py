@@ -771,6 +771,34 @@ class RadioCLI:
         )
         self._console.print(p)
 
+    def _toolbar_text(self, width: int | None = None) -> str:
+        """One-line live status for the prompt's bottom toolbar.
+
+        e.g. `▶ Jazz FM · ♪ Track title · 12:03 · vol 70 · ● REC · ☾ 14m`.
+        Empty when nothing is playing. Control characters are stripped and the
+        text is truncated to the console width by terminal cells.
+        """
+        url = self._player.get_current_url() if self._player else None
+        if not url or not self._player.is_playing():
+            return ""
+        station = self._current_station() or self._last_station or {}
+        name = _clean_name(station.get("name") or url)
+        parts = [f"▶ {name}"]
+        meta = self._player.get_current_metadata()
+        title = _display_title(meta.get("title") or "", url)
+        if title:
+            parts.append(f"♪ {title}")
+        if self._start_time is not None:
+            parts.append(_fmt_elapsed(self._elapsed()))
+        parts.append(f"vol {self._player.get_volume()}")
+        if self._recording:
+            parts.append("● REC")
+        if self._sleep_thread and self._sleep_thread.is_alive():
+            parts.append("☾ sleep")
+        text = _strip_controls(" · ".join(parts))
+        limit = width if width is not None else (self._console.width or 80)
+        return _truncate(text, max(1, limit))
+
     def _elapsed(self) -> int:
         """Seconds listened on the current station, excluding time paused."""
         if self._start_time is None:
