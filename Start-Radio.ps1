@@ -137,7 +137,7 @@ Write-Host "  Checking Python packages..." -ForegroundColor Cyan
 
 $probeScript = @'
 import importlib
-mods = ("vlc", "rich", "requests", "PIL", "radio_ps")
+mods = ("vlc", "rich", "requests", "PIL", "prompt_toolkit", "wcwidth", "radio_ps")
 missing = []
 for m in mods:
     try:
@@ -148,7 +148,7 @@ print(" ".join(missing))
 '@
 $probeOutput = & $pythonExe -c $probeScript 2>&1
 if ($LASTEXITCODE -ne 0) {
-    $missing = @("vlc", "rich", "requests", "PIL", "radio_ps")
+    $missing = @("vlc", "rich", "requests", "PIL", "prompt_toolkit", "wcwidth", "radio_ps")
 } else {
     $missing = @((($probeOutput | Out-String) -split "\s+") | Where-Object { $_ })
 }

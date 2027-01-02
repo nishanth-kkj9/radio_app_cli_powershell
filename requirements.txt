@@ -7,8 +7,10 @@ idna==3.22
 markdown-it-py==4.4.0
 mdurl==0.1.2
 pillow==13.0.0
+prompt_toolkit==3.0.53
 Pygments==2.21.1
 python-vlc==3.0.21203
 requests==2.34.2
 rich==15.0.0
 urllib3==2.8.1
+wcwidth==0.9.7

@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from typing import Callable
 import threading
 import random as _random
 import datetime
@@ -266,6 +267,7 @@ class RadioCLI:
         self._last_station: dict | None = None
         self._confirmed_station: dict | None = None
         self._page = 0
+        self._reader: Callable[[], str] | None = None
         self._category = "top"
         self._favorites: list[dict] = []
         self._recent: list[dict] = []
@@ -812,9 +814,13 @@ class RadioCLI:
         return f"{prefix}[dim cyan]{_esc(self._category)}[/dim cyan] [bold cyan]❯[/bold cyan] "
 
     def _cmd_loop(self) -> None:
+        if self._reader is None:
+            from radio_ps.ui.prompt import make_reader
+
+            self._reader = make_reader(self)
         while True:
             try:
-                line = self._console.input(self._prompt()).strip()
+                line = self._reader().strip()
             except (KeyboardInterrupt, EOFError):
                 break
             if not line:

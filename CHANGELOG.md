@@ -10,6 +10,13 @@ All notable user-facing changes are documented here. Implementation-only commits
   the caption reads `Page 1/3 · 55 stations · jazz`. Searches fetch up to 100
   results instead of silently stopping at 40.
 
+### Added
+- The input line now uses `prompt_toolkit` (new runtime dependency): `Tab`
+  completes commands and `cat`/`eq`/`sort` values, `↑`/`↓` walks a persistent
+  history (`history.txt` in the data directory), and messages printed from
+  background threads draw above the prompt instead of breaking it. Non-terminal
+  stdin (pipes, tests) keeps the plain `Console.input` fallback.
+
 ### Changed
 - The station list's Quality column now shows real values (e.g. `128k MP3`)
   instead of the vague `HD`/`HQ` labels. Bitrate 0 or above 320 is shown as

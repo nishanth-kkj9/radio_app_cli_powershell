@@ -109,6 +109,20 @@ Pressing **Ctrl+C while a command is running** (for example a slow search)
 prints `Cancelled` and returns to the prompt. Ctrl+C at an empty prompt, or
 Ctrl+Z/EOF, quits and saves the session as usual.
 
+## Prompt
+
+In a real terminal the input line is handled by `prompt_toolkit`:
+
+| Key | Behavior |
+|---|---|
+| `Tab` | Complete the command, then `cat <category>`, `eq <preset>`, `sort <key>` values |
+| `↑` / `↓` | Walk through this input history (`history.txt` in the data directory) |
+
+Messages printed from background threads (sleep timer, permanent stream
+failure) are drawn above the prompt instead of corrupting the input line.
+When stdin is not a terminal (pipes, Git Bash/mintty quirks) the prompt falls
+back to plain `Console.input` without completion or history.
+
 ## Startup options
 
 The Python entry point supports:

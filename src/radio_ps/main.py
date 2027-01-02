@@ -92,6 +92,8 @@ def _check_dependencies(online: bool = False) -> bool:
         ("requests", "requests", "HTTP client"),
         ("urllib3", "urllib3", "HTTP library"),
         ("PIL", "pillow", "Logo artwork"),
+        ("prompt_toolkit", "prompt_toolkit", "Prompt completion & history"),
+        ("wcwidth", "wcwidth", "Terminal cell widths"),
     ]
     for module, pip_name, desc in packages:
         try:
