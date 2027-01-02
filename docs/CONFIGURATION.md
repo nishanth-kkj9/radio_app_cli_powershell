@@ -43,9 +43,8 @@ Current source defaults:
 | Setting | Value | Purpose |
 |---|---:|---|
 | `API_TIMEOUT` | 8 s | Per Radio Browser host request timeout |
-| `ALIVE_TIMEOUT` | `(8, 5)` | Connect/read timeout for station liveness checks |
 | `MAX_RESULTS` | 30 | Maximum stations requested per query |
-| `MAX_WORKERS` | 10 | Concurrent station liveness/preload workers |
+| `MAX_WORKERS` | 10 | Concurrent background fetch/preload workers |
 | `CACHE_TTL` | 600 s | In-memory category cache freshness |
 | `REFRESH_INTERVAL` | 600 s | Normal periodic refresh interval |
 

@@ -5,11 +5,10 @@ Windows-native build: python-vlc / libvlc, no WSL2, no cava.
 
 # ── Network ────────────────────────────────────────────────────────────────
 API_TIMEOUT = 8  # seconds per API host attempt
-ALIVE_TIMEOUT = (8, 5)  # (connect, read) for liveness checks
 
 # ── Results / workers ──────────────────────────────────────────────────────
 MAX_RESULTS = 30
-MAX_WORKERS = 10  # concurrent alive-check threads
+MAX_WORKERS = 10  # concurrent background fetch threads
 
 # ── Stream URL scheme allowlist ────────────────────────────────────────────
 ALLOWED_STREAM_SCHEMES = {"http", "https", "rtsp", "rtp", "mms", "rtmp"}

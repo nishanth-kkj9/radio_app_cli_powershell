@@ -351,7 +351,7 @@ def test_cache_preserved_on_empty_fetch(data_dir, monkeypatch):
     cached = [{"url": "http://keep", "name": "Keep"}]
     # Swap the whole dict in so the module-level cache is restored on teardown.
     monkeypatch.setattr(ss, "_cache", {"top": (time.time(), list(cached))})
-    monkeypatch.setattr(ss, "_fetch_fresh", lambda cat, filter_alive: [])
+    monkeypatch.setattr(ss, "_fetch_fresh", lambda cat: [])
     out = ss.fetch_category("top")
     assert out == cached
 
@@ -364,7 +364,7 @@ def test_empty_first_fetch_is_not_cached(data_dir, monkeypatch):
     monkeypatch.setattr(ss, "_preload_status", {cat: False for cat in PRELOAD_CATEGORIES})
     calls = []
 
-    def fake_fresh(cat, filter_alive):
+    def fake_fresh(cat):
         calls.append(cat)
         if len(calls) == 1:
             return []
@@ -430,38 +430,21 @@ def test_preload_does_not_mark_empty_category_done(data_dir, monkeypatch):
     assert ss.get_preload_status()["jazz"] is False
 
 
-def test_filter_alive_uses_daemon_threads_and_times_out(monkeypatch):
-    import threading
-    import time
+def test_category_load_does_not_probe_streams(data_dir, monkeypatch):
+    """B3/D1: category loading relies on Radio Browser's hidebroken, not a probe."""
+    import requests
 
     from radio_ps.services import station_service as ss
 
-    release = threading.Event()
-    threads = []
+    def boom(self, *a, **k):
+        raise AssertionError("station stream must not be probed")
 
-    def fake_alive(s):
-        threads.append(threading.current_thread())
-        if s["url"].endswith("fast"):
-            return True
-        release.wait(2)
-        return False
-
-    monkeypatch.setattr(ss, "ALIVE_CHECK_TIMEOUT", 0.05)
-    monkeypatch.setattr(ss, "is_station_alive", fake_alive)
-    try:
-        start = time.monotonic()
-        out = ss.filter_alive_stations(
-            [
-                {"name": "Fast", "url": "http://fast"},
-                {"name": "Slow", "url": "http://slow"},
-            ]
-        )
-        elapsed = time.monotonic() - start
-        assert [s["name"] for s in out] == ["Fast"]
-        assert elapsed < 1.0
-        assert threads and all(t.daemon for t in threads)
-    finally:
-        release.set()
+    monkeypatch.setattr(requests.Session, "get", boom)
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    station = {"name": "ICY FM", "url": "http://icy.example/stream"}
+    monkeypatch.setattr(ss, "fetch_stations", lambda q, limit=30: [dict(station)])
+    assert ss.fetch_category("jazz", use_cache=False) == [station]
 
 
 def test_preload_reuses_fresh_cache(data_dir, monkeypatch):
@@ -479,7 +462,7 @@ def test_preload_reuses_fresh_cache(data_dir, monkeypatch):
     monkeypatch.setattr(ss, "PRELOAD_CATEGORIES", ["jazz", "rock"])
     monkeypatch.setattr(ss, "_preload_status", {"jazz": False, "rock": False})
     fetched = []
-    monkeypatch.setattr(ss, "_fetch_fresh", lambda cat, filter_alive: fetched.append(cat) or [])
+    monkeypatch.setattr(ss, "_fetch_fresh", lambda cat: fetched.append(cat) or [])
 
     ss.preload_categories()
 
@@ -512,23 +495,7 @@ def test_match_preset_fuzzy():
     assert _match_preset("doesnotexist", presets) is None
 
 
-def test_alive_filter_skips_empty_urls(data_dir):
-    # Hardening: stations without a URL must never reach liveness checks.
-    from radio_ps.services import station_service as ss
 
-    ss._cache.clear()
-    orig = ss.is_station_alive
-    ss.is_station_alive = lambda s: True  # even a "yes-man" can't revive these
-    try:
-        out = ss.filter_alive_stations(
-            [
-                {"name": "bad", "url": ""},
-                {"name": "ok", "url": "http://x/stream"},
-            ]
-        )
-        assert [s["url"] for s in out] == ["http://x/stream"]
-    finally:
-        ss.is_station_alive = orig
 
 
 # ── api.py station mapping ──────────────────────────────────────────────────

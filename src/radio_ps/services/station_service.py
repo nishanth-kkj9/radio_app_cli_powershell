@@ -1,13 +1,14 @@
 """
 services/station_service.py
 ─────────────────────────────
-Station fetching, liveness checks, caching, background preload, and periodic refresh.
+Station fetching, caching, background preload, and periodic refresh.
 
 Key behaviours:
-• filter_alive_stations() uses GET with stream=True (HEAD often fails for audio streams)
+• Station liveness comes from Radio Browser's own checks (hidebroken=true);
+  the client does not probe stream URLs, so ICY-style streams are not dropped
 • cache is NEVER overwritten with zero results (stale data preserved on network glitches)
 • refresh timer uses exponential back-off on repeated failures
-• Alive checks and background jobs use daemon threads so quitting never hangs
+• Background jobs use daemon threads so quitting never hangs
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import os
 import queue
 import threading
 import time
-import requests
 
 from radio_ps.core.api import fetch_stations
 from radio_ps.core.config import (
@@ -27,7 +27,6 @@ from radio_ps.core.config import (
     PRELOAD_CATEGORIES,
     CACHE_TTL,
     REFRESH_INTERVAL,
-    ALIVE_TIMEOUT,
 )
 from radio_ps.utils.logger import log
 from radio_ps.utils.paths import get_app_data_dir
@@ -44,14 +43,12 @@ _refresh_stop_event = threading.Event()
 _consecutive_zero_alive = 0
 _consecutive_zero_alive_lock = threading.Lock()
 
-ALIVE_CHECK_TIMEOUT = 90.0
-
 
 def _run_on_daemons(items: list, fn, max_workers: int = MAX_WORKERS) -> queue.Queue:
     """Run fn(item) on daemon threads; queue emits (item, result, error) triples.
 
     Daemon workers let the process exit immediately on quit even when an API
-    request or liveness check is still blocked in the background.
+    request is still blocked in the background.
     """
     work: queue.Queue = queue.Queue()
     done: queue.Queue = queue.Queue()
@@ -131,91 +128,11 @@ def _load_cache_disk() -> None:
         log(f"Station cache load failed: {e}", "debug")
 
 
-# ── Liveness check ─────────────────────────────────────────────────────────────
-
-
-def is_station_alive(station: dict) -> bool:
-    """
-    Return True if the station URL responds with HTTP 2xx/3xx.
-    Uses GET+stream=True because many audio streams reject HEAD.
-    Each check uses a fresh Session to avoid connection pool bleed.
-    """
-    url = station.get("url")
-    if not url:
-        return False
-    try:
-        sess = requests.Session()
-        try:
-            r = sess.get(
-                url,
-                timeout=ALIVE_TIMEOUT,
-                stream=True,
-                allow_redirects=True,
-                headers={
-                    "User-Agent": "PowerShellRadioPro/2.0",
-                    "Icy-MetaData": "1",
-                },
-            )
-            alive = 200 <= r.status_code < 400
-            r.close()
-            return alive
-        finally:
-            sess.close()
-    except Exception:
-        return False
-
-
-def filter_alive_stations(stations: list[dict]) -> list[dict]:
-    """Check all stations concurrently; return only reachable ones."""
-    stations = [s for s in stations if s.get("url")]
-    if not stations:
-        return []
-
-    results: dict[str, bool] = {}
-    dead_list: list[str] = []
-    done_q = _run_on_daemons(stations, is_station_alive)
-    deadline = time.monotonic() + ALIVE_CHECK_TIMEOUT
-
-    for _ in range(len(stations)):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            log(
-                f"Alive check timed out; using {len(results)} completed result(s) of "
-                f"{len(stations)}",
-                "warning",
-            )
-            break
-        try:
-            s, alive, exc = done_q.get(timeout=remaining)
-        except queue.Empty:
-            log(
-                f"Alive check timed out; using {len(results)} completed result(s) of "
-                f"{len(stations)}",
-                "warning",
-            )
-            break
-        if exc is not None:
-            alive = False
-            log(f"Alive-check error ({s.get('url', '?')}): {exc}", "debug")
-        results[s["url"]] = bool(alive)
-        if not alive:
-            dead_list.append(s.get("name", s.get("url", "?")))
-
-    ordered = [s for s in stations if results.get(s["url"], False)]
-
-    if dead_list:
-        sample = ", ".join(dead_list[:5]) + (" …" if len(dead_list) > 5 else "")
-        log(f"Filtered {len(dead_list)} dead station(s): {sample}", "debug")
-
-    log(f"Alive check: {len(ordered)}/{len(stations)} reachable", "info")
-    return ordered
-
-
 # ── Category fetching ──────────────────────────────────────────────────────────
 
 
-def _fetch_fresh(category: str, filter_alive: bool) -> list[dict]:
-    """Fetch stations for a category from Radio Browser API, dedup, optionally alive-filter."""
+def _fetch_fresh(category: str) -> list[dict]:
+    """Fetch stations for a category from Radio Browser API and dedup by URL."""
     queries = QUERY_MAP.get(category, [category])
     raw: list[dict] = []
     seen: set[str] = set()
@@ -231,18 +148,11 @@ def _fetch_fresh(category: str, filter_alive: bool) -> list[dict]:
         except Exception as e:
             log(f"Fetch error for '{q}': {e}", "error")
 
-    if filter_alive:
-        return filter_alive_stations(raw)
-    else:
-        log(f"'{category}': {len(raw)} stations (alive check skipped)", "info")
-        return raw
+    log(f"'{category}': {len(raw)} stations", "info")
+    return raw
 
 
-def fetch_category(
-    category: str,
-    filter_alive: bool = True,
-    use_cache: bool = True,
-) -> list[dict]:
+def fetch_category(category: str, use_cache: bool = True) -> list[dict]:
     """Fetch a category, using cache if available and fresh."""
     if use_cache:
         _load_cache_disk()
@@ -253,7 +163,7 @@ def fetch_category(
                     log(f"Cache hit '{category}' ({len(cached)} stations)", "debug")
                     return cached.copy()
 
-    fresh = _fetch_fresh(category, filter_alive)
+    fresh = _fetch_fresh(category)
 
     if fresh:
         with _cache_lock:
@@ -282,7 +192,7 @@ def preload_categories() -> None:
 
     def _load_one(cat: str) -> tuple[str, int]:
         try:
-            stations = fetch_category(cat, filter_alive=True, use_cache=True)
+            stations = fetch_category(cat, use_cache=True)
             if stations:
                 with _preload_status_lock:
                     if cat in _preload_status:
@@ -323,7 +233,7 @@ def refresh_categories() -> None:
 
     def _refresh_one(cat: str) -> tuple[str, int]:
         try:
-            fresh = _fetch_fresh(cat, filter_alive=True)
+            fresh = _fetch_fresh(cat)
             if fresh:
                 with _cache_lock:
                     _cache[cat] = (time.time(), fresh.copy())

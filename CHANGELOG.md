@@ -24,6 +24,10 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- Removed the client-side station liveness probe. Streams that answer with
+  legacy `ICY 200 OK` headers are no longer discarded, and category loading no
+  longer waits for dozens of probe requests (Radio Browser's `hidebroken`
+  check already filters dead stations).
 - When no Radio Browser mirror is reachable, commands now report a connection
   failure instead of claiming there are no matching stations.
 - Radio Browser mirrors are now discovered from the cluster's server list

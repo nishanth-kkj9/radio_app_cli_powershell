@@ -53,7 +53,6 @@ FIXTURE = [
 # Patch network everywhere it is imported
 ui_mod.fetch_stations = lambda q, limit=30: [dict(s) for s in FIXTURE]
 ss_mod.fetch_stations = lambda q, limit=30: [dict(s) for s in FIXTURE]
-ss_mod.is_station_alive = lambda s: True
 
 results = []
 
@@ -229,18 +228,14 @@ check(
 def _preserve():
     ss_mod._cache["top"] = (time.time(), [{"name": "Keep", "url": "k"}])
     orig = ss_mod._fetch_fresh
-    ss_mod._fetch_fresh = lambda c, fa: []
+    ss_mod._fetch_fresh = lambda c: []
     r = ss_mod.fetch_category("top", use_cache=False)
     ss_mod._fetch_fresh = orig
     return r == [{"name": "Keep", "url": "k"}]
 
 
 check("service", "empty fetch preserves old cache", _preserve)
-check(
-    "service",
-    "alive filter drops bad urls",
-    lambda: len(ss_mod.filter_alive_stations(FIXTURE + [{"name": "dead", "url": ""}])) == 3,
-)
+
 check(
     "service",
     "refresh timer start/stop safe",

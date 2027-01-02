@@ -61,13 +61,13 @@ There are three practical entry paths:
 5. `core.api.fetch_stations()` calls Radio Browser mirrors through a shared `requests.Session`.
 6. `_map_station()` rejects records without a safe stream URL and normalizes the station fields.
 7. The service de-duplicates stations by URL.
-8. Optional liveness checks run concurrently with a bounded thread pool.
+8. Station liveness is delegated to Radio Browser's own checks (`hidebroken=true`); the client does not probe stream URLs.
 9. Non-empty results replace the cache and are persisted atomically.
 10. Empty refreshes preserve an existing cache instead of destroying usable data.
 
 ## Network behavior
 
-`core/api.py` keeps three Radio Browser API hosts and retries selected HTTP failures (`429`, `500`, `502`, `503`, `504`) with urllib3 backoff. Each host attempt has a connect/read timeout. TLS certificate verification remains enabled.
+`core/api.py` discovers Radio Browser API hosts from the cluster's server list (falling back to a built-in list when discovery fails) and retries selected HTTP failures (`429`, `500`, `502`, `503`, `504`) with urllib3 backoff. Each host attempt has a connect/read timeout. TLS certificate verification remains enabled.
 
 Station stream URLs are passed through `is_safe_url()` before playback. The current allowlist is `http`, `https`, `rtsp`, `rtp`, `mms`, and `rtmp`.
 
@@ -116,7 +116,7 @@ The application deliberately uses daemon threads for work that must not block th
 - periodic refresh
 - sleep timer
 
-Station liveness checks use `ThreadPoolExecutor` with at most `MAX_WORKERS` concurrent checks. Cache and preload state have explicit locks. The player uses a re-entrant VLC lock plus a separate reconnect lock.
+Background fetch jobs run on daemon worker threads (at most `MAX_WORKERS` concurrent). Cache and preload state have explicit locks. The player uses a re-entrant VLC lock plus a separate reconnect lock.
 
 ## Equalizer
 

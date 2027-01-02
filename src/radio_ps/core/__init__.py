@@ -2,7 +2,6 @@
 
 from radio_ps.core.config import (
     API_TIMEOUT,
-    ALIVE_TIMEOUT,
     MAX_RESULTS,
     MAX_WORKERS,
     CATEGORIES,
@@ -15,7 +14,6 @@ from radio_ps.core.equalizer import Equalizer
 
 __all__ = [
     "API_TIMEOUT",
-    "ALIVE_TIMEOUT",
     "MAX_RESULTS",
     "MAX_WORKERS",
     "CATEGORIES",
