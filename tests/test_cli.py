@@ -10,6 +10,27 @@ def test_cli_helpers():
     assert _fmt_elapsed(3661) == "1h 01m 01s"
 
 
+def test_clean_name_preserves_real_names():
+    from radio_ps.ui.cli_ui import _clean_name
+
+    assert _clean_name("Radio City - Hindi") == "Radio City - Hindi"
+    assert _clean_name("(90.4) Community FM") == "(90.4) Community FM"
+    assert _clean_name("Mirchi (Kannada)") == "Mirchi (Kannada)"
+    assert _clean_name("  - Radio One - ") == "Radio One"
+    assert _clean_name("  ") == "Unknown Station"
+
+
+def test_display_title_keeps_question_marks_and_hides_urls():
+    from radio_ps.ui.cli_ui import _display_title
+
+    assert _display_title("Band - Where Are You?", "http://a/s") == "Band - Where Are You?"
+    assert _display_title("listen.mp3?sid=1", "http://x/listen.mp3?sid=1") == ""
+    assert _display_title("listen.mp3", "http://x/listen.mp3") == ""
+    assert _display_title("stream.m3u8", "http://x/stream.m3u8") == ""
+    assert _display_title("", "http://x/stream") == ""
+    assert _display_title("Some Title", "http://x/stream") == "Some Title"
+
+
 def test_quality_badge_zero_bitrate_placeholder():
     # Stations with unknown bitrate must show a dash, not an empty cell.
     from radio_ps.ui.cli_ui import _quality_badge

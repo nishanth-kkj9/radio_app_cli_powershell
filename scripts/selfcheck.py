@@ -94,8 +94,8 @@ check(
     "_clean_name basics",
     lambda: (
         ui_mod._clean_name("") == "Unknown Station"
-        and ui_mod._clean_name("Foo (FM)") == "Foo"
-        and ui_mod._clean_name("Foo - Bar") == "Foo"
+        and ui_mod._clean_name("Foo (FM)") == "Foo (FM)"
+        and ui_mod._clean_name("Foo - Bar") == "Foo - Bar"
     ),
 )
 check("helpers", "_truncate adds ellipsis", lambda: ui_mod._truncate("abcdef", 4) == "abc…")

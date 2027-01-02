@@ -26,6 +26,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- Station names are no longer cut at `(` or ` - ` — "Radio City - Hindi" and
+  "(90.4) Community FM" now display in full. Track titles containing `?` are
+  shown instead of being hidden as URL fragments.
 - A station is added to "recent" and saved as the session's last station only
   after VLC confirms playback. Dead stations and a station that was abandoned
   before it started are no longer remembered; stale `Playing` events from the

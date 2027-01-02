@@ -119,16 +119,39 @@ def _strip_controls(value: object) -> str:
 
 
 def _clean_name(name: str) -> str:
+    """Tidy a station name without cutting real information out of it.
+
+    Station names like "Radio City - Hindi" or "(90.4) Community FM" used to
+    lose part of their name; only control characters, extra whitespace and
+    stray leading/trailing hyphens are removed now.
+    """
     if not name:
         return "Unknown Station"
-    name = _strip_controls(name).strip()
-    if "(" in name:
-        name = name[: name.index("(")].strip()
-    if " - " in name:
-        name = name.split(" - ")[0].strip()
-    if name.startswith("-"):
-        name = name.lstrip("- ").strip()
-    return name or "Unknown Station"
+    cleaned = re.sub(r"\s+", " ", _strip_controls(name)).strip()
+    cleaned = re.sub(r"^[\s-]+|[\s-]+$", "", cleaned)
+    return cleaned or "Unknown Station"
+
+
+_TITLE_FILE_ENDINGS = (".m3u8", ".mp3", ".aac", ".pls")
+
+
+def _display_title(raw: str, url: str) -> str:
+    """Return a stream's track title, or "" when raw looks like a URL fragment.
+
+    VLC reports the URL's filename (or query string) as Title when a stream
+    has no ICY metadata. Those are hidden, but a real title may contain '?'.
+    """
+    title = _strip_controls(raw or "").strip()
+    if not title:
+        return ""
+    basename = os.path.basename((url or "").split("?")[0])
+    if basename and title == basename:
+        return ""
+    lowered = title.lower()
+    looks_like_url = "?" in title or "=" in title or lowered.endswith(_TITLE_FILE_ENDINGS)
+    if " " not in title and looks_like_url:
+        return ""
+    return title
 
 
 def _quality_badge(bitrate: int) -> str:
@@ -592,21 +615,8 @@ class RadioCLI:
                     )
                 return
         meta = self._player.get_current_metadata()
-        raw_title = _strip_controls(meta.get("title") or "").strip()
         url = self._player.get_current_url() or self._last_url or ""
-        # VLC reports the URL filename as Title when a stream has no ICY
-        # metadata - hide those fragments instead of showing garbage.
-        basename = os.path.basename(url.split("?")[0])
-        title = (
-            ""
-            if (
-                not raw_title
-                or raw_title == basename
-                or "?" in raw_title
-                or raw_title.lower().endswith((".m3u8", ".mp3", ".aac", ".pls"))
-            )
-            else raw_title
-        )
+        title = _display_title(meta.get("title") or "", url)
         state = self._player.get_state_label()
 
         content = Text()
