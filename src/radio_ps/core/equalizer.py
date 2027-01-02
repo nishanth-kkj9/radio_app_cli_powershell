@@ -79,6 +79,10 @@ class Equalizer:
     def get_bands(self) -> list[float]:
         return self._bands.copy()
 
+    def get_custom_bands(self) -> list[float]:
+        """The saved custom band gains (what `eq custom` set), not the active ones."""
+        return self._custom_bands.copy()
+
     def get_summary(self) -> str:
         """Return short human-readable band summary."""
         non_zero = [

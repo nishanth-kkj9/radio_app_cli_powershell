@@ -181,6 +181,55 @@ def test_session_normalizes_malformed_types(data_dir):
     assert session["last_station"]["url"] == "http://s"
 
 
+def test_session_remembers_eq_and_mute_when_valid(data_dir):
+    from radio_ps.utils.storage import load_session, save_session
+
+    save_session(55, None, eq_preset="Rock", eq_custom=[1.0] * 10, muted=True)
+    session = load_session()
+    assert session["eq_preset"] == "Rock"
+    assert session["eq_custom"] == [1.0] * 10
+    assert session["muted"] is True
+
+    # Without the optional keys the result stays minimal (old equality tests).
+    save_session(30, None)
+    assert load_session() == {"volume": 30, "last_station": None}
+
+
+def test_session_ignores_invalid_eq_and_mute(data_dir):
+    import json
+    from pathlib import Path
+
+    from radio_ps.utils.storage import load_session
+
+    path = Path(data_dir) / "session.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "volume": 70,
+                "last_station": None,
+                "eq_preset": "NoSuchPreset",
+                "eq_custom": [1, 2, 3],
+                "muted": "yes",
+            }
+        ),
+        encoding="utf-8",
+    )
+    session = load_session()
+    assert "eq_preset" not in session and "eq_custom" not in session
+    assert "muted" not in session
+
+    # Non-numeric or out-of-range custom bands are rejected too.
+    path.write_text(
+        json.dumps({"volume": 70, "last_station": None, "eq_preset": "Custom",
+                    "eq_custom": ["x"] * 10, "muted": False}),
+        encoding="utf-8",
+    )
+    session = load_session()
+    assert session.get("eq_preset") == "Custom" and "eq_custom" not in session
+    assert session["muted"] is False
+
+
 def test_find_vlc_dir_uses_registry_install(monkeypatch, tmp_path):
     from radio_ps.core import vlc_locator
 

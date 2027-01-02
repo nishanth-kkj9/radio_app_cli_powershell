@@ -1534,6 +1534,32 @@ def test_toolbar_text_fits_width_with_cjk_title(cli):
     assert "\n" not in text and "\x1b" not in text
 
 
+def test_eq_and_mute_survive_restart(cli):
+    """B12: EQ preset and mute are saved and restored on the next start."""
+    from radio_ps.ui.cli_ui import RadioCLI
+
+    cli._dispatch("eq rock")
+    cli._dispatch("m")
+    assert cli._player.equalizer.current_preset == "Rock"
+    assert cli._player.is_muted() is True
+
+    fresh = RadioCLI()
+    fresh._init_player()
+    assert fresh._player.equalizer.current_preset == "Rock"
+    assert fresh._player.equalizer.enabled is True
+    assert fresh._player.is_muted() is True
+
+
+def test_custom_eq_and_unmute_restored(cli):
+    from radio_ps.ui.cli_ui import RadioCLI
+
+    cli._dispatch("eq custom 1 2 3 4 5 6 7 8 9 10")
+    fresh = RadioCLI()
+    fresh._init_player()
+    assert fresh._player.equalizer.current_preset == "Custom"
+    assert fresh._player.equalizer.get_bands() == [float(i) for i in range(1, 11)]
+
+
 def test_sleep_restart_reports_restarted(cli, monkeypatch):
     import radio_ps.ui.cli_ui as ui_mod
 

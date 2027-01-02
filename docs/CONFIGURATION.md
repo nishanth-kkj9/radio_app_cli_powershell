@@ -90,18 +90,22 @@ Per-media playback additionally applies network caching and HTTP reconnect optio
 
 ## Categories
 
-The configured remote categories and query expansions are maintained in `config.py`:
+The configured remote categories and their Radio Browser filters are maintained
+in `config.py` (`CATEGORY_QUERIES`); queries are merged in order and deduplicated:
 
 ```text
-top       → top hits, india
-hindi     → hindi, bollywood
-kannada   → kannada, karnataka
-pop       → pop, pop hits
-rock      → rock, classic rock
-jazz      → jazz, smooth jazz
-classical → classical, orchestra
-news      → news, bbc news
+top       → countrycode=IN, then no filter (most-clicked India first, then worldwide)
+hindi     → language=hindi, then tag=bollywood       (100 per query, Indian first)
+kannada   → language=kannada, then name=kannada      (100 per query, Indian first)
+pop       → tag=pop
+rock      → tag=rock, then tag=classic rock
+jazz      → tag=jazz
+classical → tag=classical
+news      → tag=news
 ```
+
+All category queries send `hidebroken=true` (Radio Browser's own liveness
+check); the client never probes stream URLs.
 
 Favorites and recent are local views and do not require API queries.
 
@@ -111,7 +115,8 @@ Favorites and recent are local views and do not require API queries.
 %APPDATA%\PowerShellRadioPro\
 ├── favorites.json
 ├── recent.json
-├── session.json
+├── session.json      # volume, last station, EQ preset/custom bands, mute
+├── history.txt       # prompt input history (prompt_toolkit)
 ├── radio_log.txt
 ├── recordings\
 └── cache\

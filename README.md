@@ -233,15 +233,15 @@ $env:RADIO_PS_ART = "half"
 
 See [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) for terminal behavior and environment-variable details.
 
-| File                  | Contents                                     |
-| --------------------- | -------------------------------------------- |
-| `favorites.json`      | Saved favorite stations                      |
-| `recent.json`         | Recently played (up to 20)                   |
-| `session.json`        | Last station + volume (restored on launch)   |
-| `cache\stations.json` | Persisted category caches (survive restarts) |
-| `recordings\`         | Stream recordings (transcoded to MP3)        |
-| `cache\logos\`        | Downloaded station logos                     |
-| `radio_log.txt`       | Rotating log (2MB × 3 files)                 |
+| File                  | Contents                                                                |
+| --------------------- | ----------------------------------------------------------------------- |
+| `favorites.json`      | Saved favorite stations                                                 |
+| `recent.json`         | Recently played (up to 20)                                              |
+| `session.json`        | Last station, volume, EQ preset/custom bands, mute (restored on launch) |
+| `cache\stations.json` | Persisted category caches (survive restarts)                            |
+| `recordings\`         | Stream recordings (transcoded to MP3)                                   |
+| `cache\logos\`        | Downloaded station logos                                                |
+| `radio_log.txt`       | Rotating log (2MB × 3 files)                                            |
 
 JSON files keep a `.bak` backup on each save. Corrupt files restore from `.bak`
 automatically and show a one-time warning at startup.
@@ -267,7 +267,8 @@ Important files/directories include:
 ```text
 favorites.json              # favorite stations
 recent.json                 # up to 20 recent stations
-session.json                # volume + last station
+session.json                # volume, last station, EQ + mute
+history.txt                 # prompt input history
 cache\stations.json         # persisted station/category cache
 cache\logos\               # downloaded artwork cache
 recordings\                # MP3 recordings

@@ -307,7 +307,23 @@ class RadioCLI:
         vol = session.get("volume", 70)
         self._player.set_volume(vol)
         self._confirmed_station = session.get("last_station")
+        self._restore_audio_state(session)
         log("Player initialized", "info")
+
+    def _restore_audio_state(self, session: dict) -> None:
+        """Apply saved EQ preset and mute state from the session."""
+        custom = session.get("eq_custom")
+        if custom and len(custom) == 10:
+            self._player.equalizer.set_custom_bands(list(custom))
+        preset = session.get("eq_preset")
+        if preset and preset != "None":
+            try:
+                self._player.toggle_equalizer(True)
+                self._player.set_equalizer_preset(preset)
+            except Exception as e:
+                log(f"Could not restore EQ preset {preset!r}: {e}", "warning")
+        if session.get("muted"):
+            self._player.toggle_mute()
 
     def _resume_session(self) -> None:
         """Re-play the last station from session.json once the list is loaded.
@@ -352,8 +368,18 @@ class RadioCLI:
         log(f"Loaded {len(self._favorites)} favorites, {len(self._recent)} recent", "info")
 
     def _save_session(self) -> None:
-        if self._player:
-            save_session(self._player.get_volume(), self._confirmed_station)
+        if not self._player:
+            return
+        eq = self._player.equalizer
+        preset = eq.current_preset if eq.enabled else "None"
+        custom = eq.get_custom_bands() if eq.current_preset == "Custom" else None
+        save_session(
+            self._player.get_volume(),
+            self._confirmed_station,
+            eq_preset=preset,
+            eq_custom=custom,
+            muted=self._player.is_muted(),
+        )
 
     def _on_playing(self, url: str) -> None:
         """Playback confirmed by VLC (called on a VLC thread — no libvlc here).
@@ -1105,6 +1131,7 @@ class RadioCLI:
 
     def _cmd_mute(self) -> None:
         self._player.toggle_mute()
+        self._save_session()
         # Echo the player's own state rather than the toggle's return value so
         # the label can never drift from what the audio is actually doing.
         muted = self._player.is_muted() if hasattr(self._player, "is_muted") else None
@@ -1296,6 +1323,7 @@ class RadioCLI:
                 return
             self._player.toggle_equalizer(True)
             self._player.equalizer.set_custom_bands(bands)
+            self._save_session()
             self._console.print("[green]Custom EQ set[/green]")
             return
         preset = _match_preset(args[0], self._player.equalizer.PRESETS)
@@ -1307,6 +1335,7 @@ class RadioCLI:
             return
         self._player.toggle_equalizer(preset != "None")
         self._player.set_equalizer_preset(preset)
+        self._save_session()
         self._console.print(f"[green]EQ: {preset}{' (off)' if preset == 'None' else ''}[/green]")
 
     def _cmd_record(self, args: list[str]) -> None:

@@ -66,6 +66,9 @@ All notable user-facing changes are documented here. Implementation-only commits
   capped at 1 hour.
 
 ### Fixed
+- EQ preset (including custom bands) and mute are now saved in `session.json`
+  when changed and restored on the next start (before, both were lost on
+  restart). Invalid/unknown saved values are ignored.
 - Ctrl+C while a command is running (e.g. a slow search) now prints
   `Cancelled` and returns to the prompt instead of quitting the app. Ctrl+C at
   an empty prompt (or EOF) still quits and saves the session.

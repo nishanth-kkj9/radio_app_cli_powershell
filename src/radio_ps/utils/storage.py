@@ -242,6 +242,29 @@ def save_recent(data: list[dict]) -> bool:
 # Session
 
 
+def _valid_eq_preset(value: object) -> str | None:
+    """Return a known EQ preset name, or None when the value is unusable."""
+    if not isinstance(value, str):
+        return None
+    from radio_ps.core.equalizer import Equalizer
+
+    if value in Equalizer.PRESETS:
+        return value
+    return None
+
+
+def _valid_eq_custom(value: object) -> list[float] | None:
+    if not isinstance(value, list) or len(value) != 10:
+        return None
+    try:
+        bands = [float(v) for v in value]
+    except (TypeError, ValueError):
+        return None
+    if any(b != b or b < -20.0 or b > 20.0 for b in bands):  # NaN or out of range
+        return None
+    return bands
+
+
 def load_session() -> dict:
     _ensure_migrated()
     defaults = {"volume": 70, "last_station": None}
@@ -253,8 +276,34 @@ def load_session() -> dict:
     except (TypeError, ValueError):
         volume = 70
     last = _clean_station(data.get("last_station"))
-    return {"volume": volume, "last_station": last}
+    session: dict = {"volume": volume, "last_station": last}
+    # Optional keys are included only when present and valid, so old session
+    # files (and the existing equality tests) are unchanged.
+    preset = _valid_eq_preset(data.get("eq_preset"))
+    if preset is not None:
+        session["eq_preset"] = preset
+    custom = _valid_eq_custom(data.get("eq_custom"))
+    if custom is not None:
+        session["eq_custom"] = custom
+    muted = data.get("muted")
+    if isinstance(muted, bool):
+        session["muted"] = muted
+    return session
 
 
-def save_session(volume: int, last_station: dict | None) -> bool:
-    return _atomic_write(session_file(), {"volume": volume, "last_station": last_station})
+def save_session(
+    volume: int,
+    last_station: dict | None,
+    *,
+    eq_preset: str = "None",
+    eq_custom: list[float] | None = None,
+    muted: bool = False,
+) -> bool:
+    payload: dict = {"volume": volume, "last_station": last_station}
+    if eq_preset and eq_preset != "None":
+        payload["eq_preset"] = eq_preset
+    if eq_custom is not None:
+        payload["eq_custom"] = list(eq_custom)
+    if muted:
+        payload["muted"] = True
+    return _atomic_write(session_file(), payload)
