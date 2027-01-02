@@ -249,30 +249,59 @@ def register_click(stationuuid: str) -> None:
         log(f"Click register error: {e}", "debug")
 
 
+def search_stations(
+    *,
+    name: str = "",
+    language: str = "",
+    tag: str = "",
+    countrycode: str = "",
+    order: str = "clickcount",
+    limit: int = 30,
+) -> list[dict]:
+    """Search Radio Browser with real filters (name, language, tag, country).
+
+    Empty parameters are omitted. Dead stations are always excluded via
+    ``hidebroken=true``; results are ordered by clicks (descending) unless
+    ``order="random"``. Raises RadioBrowserError when no mirror is reachable;
+    an empty list means the search succeeded and matched nothing.
+    """
+    params: dict[str, object] = {"limit": limit, "hidebroken": "true", "order": order}
+    for key, value in (
+        ("name", name),
+        ("language", language),
+        ("tag", tag),
+        ("countrycode", countrycode),
+    ):
+        value = (value or "").strip()
+        if value:
+            params[key] = value
+    if order != "random":
+        params["reverse"] = "true"
+    data = _get("/json/stations/search", params)
+    stations = []
+    for s in data:
+        if not isinstance(s, dict):
+            continue
+        try:
+            mapped = _map_station(s)
+        except Exception as e:
+            log(f"API map error: {e}", "debug")
+            continue
+        if mapped:
+            stations.append(mapped)
+    return stations
+
+
 def fetch_stations(query: str, limit: int = 30) -> list[dict]:
     """Search stations by name; return sanitized list of station dicts.
 
     Raises RadioBrowserError when no mirror is reachable; an empty list means
     the search succeeded and matched nothing.
     """
-    data = _get(
-        "/json/stations/search",
-        {
-            "name": query,
-            "limit": limit,
-            "hidebroken": "true",
-            "order": "clickcount",
-            "reverse": "true",
-        },
-    )
-    stations = []
     try:
-        for s in data:
-            if not isinstance(s, dict):
-                continue
-            mapped = _map_station(s)
-            if mapped:
-                stations.append(mapped)
+        return search_stations(name=query, limit=limit)
+    except RadioBrowserError:
+        raise
     except Exception as e:
         log(f"API fetch error for '{query}': {e}", "error")
-    return stations
+        return []

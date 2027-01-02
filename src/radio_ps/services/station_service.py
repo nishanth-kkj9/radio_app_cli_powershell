@@ -19,11 +19,13 @@ import queue
 import threading
 import time
 
-from radio_ps.core.api import fetch_stations
+from radio_ps.core.api import search_stations
 from radio_ps.core.config import (
     MAX_RESULTS,
+    MAX_RESULTS_LARGE,
     MAX_WORKERS,
-    QUERY_MAP,
+    CATEGORY_QUERIES,
+    LARGE_QUERY_CATEGORIES,
     PRELOAD_CATEGORIES,
     CACHE_TTL,
     REFRESH_INTERVAL,
@@ -131,22 +133,76 @@ def _load_cache_disk() -> None:
 # ── Category fetching ──────────────────────────────────────────────────────────
 
 
-def _fetch_fresh(category: str) -> list[dict]:
-    """Fetch stations for a category from Radio Browser API and dedup by URL."""
-    queries = QUERY_MAP.get(category, [category])
-    raw: list[dict] = []
-    seen: set[str] = set()
+def _normalized_url_key(url: str) -> str:
+    """Dedupe key for a stream URL.
 
-    for q in queries:
+    Scheme is ignored (http and https to the same host are the same station),
+    host/port are lower-cased, a trailing '/' or ';' is dropped, and the query
+    string is kept because it is often what tells two stations apart.
+    """
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    host = (parts.hostname or "").lower()
+    port_num = parts.port
+    default_ports = {"http": 80, "https": 443}
+    if port_num and port_num == default_ports.get(parts.scheme.lower()):
+        port_num = None
+    port = f":{port_num}" if port_num else ""
+    path = parts.path.rstrip("/;").lower()
+    query = f"?{parts.query}" if parts.query else ""
+    return f"{host}{port}{path}{query}"
+
+
+def _fetch_fresh(category: str) -> list[dict]:
+    """Fetch stations for a category from Radio Browser API and dedup.
+
+    Queries are merged in CATEGORY_QUERIES order. Duplicates are detected by
+    `stationuuid` (falling back to the normalised stream URL); when the same
+    station is seen twice the https copy is preferred.
+    """
+    queries = CATEGORY_QUERIES.get(category, [{"name": category}])
+    large = category in LARGE_QUERY_CATEGORIES
+    limit = MAX_RESULTS_LARGE if large else MAX_RESULTS
+    raw: list[dict] = []
+    by_uuid: dict[str, int] = {}
+    by_url: dict[str, int] = {}
+
+    def _identity(s: dict) -> tuple[str, str]:
+        return (s.get("stationuuid") or "", _normalized_url_key(s.get("url", "")))
+
+    for query in queries:
         try:
-            batch = fetch_stations(q, limit=MAX_RESULTS)
-            for s in batch:
-                url = s.get("url", "")
-                if url and url not in seen:
-                    raw.append(s)
-                    seen.add(url)
+            batch = search_stations(limit=limit, **query)
         except Exception as e:
-            log(f"Fetch error for '{q}': {e}", "error")
+            log(f"Fetch error for '{query}': {e}", "error")
+            continue
+        for s in batch:
+            url = s.get("url", "")
+            if not url:
+                continue
+            uuid, url_key = _identity(s)
+            existing_idx = None
+            if uuid and uuid in by_uuid:
+                existing_idx = by_uuid[uuid]
+            elif url_key in by_url:
+                existing_idx = by_url[url_key]
+            if existing_idx is not None:
+                # Prefer an https copy over http for the same station.
+                if url.startswith("https://") and not raw[existing_idx]["url"].startswith("https://"):
+                    raw[existing_idx] = s
+                continue
+            raw.append(s)
+            idx = len(raw) - 1
+            if uuid:
+                by_uuid[uuid] = idx
+            by_url[url_key] = idx
+
+    if large:
+        raw.sort(key=lambda s: 0 if (s.get("countrycode") or "").upper() == "IN" else 1)
 
     log(f"'{category}': {len(raw)} stations", "info")
     return raw

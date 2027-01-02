@@ -55,6 +55,7 @@ Current source defaults:
 |---|---:|---|
 | `API_TIMEOUT` | 8 s | Per Radio Browser host request timeout |
 | `MAX_RESULTS` | 30 | Maximum stations requested per query |
+| `MAX_RESULTS_LARGE` | 100 | Per-query limit for `hindi` and `kannada` (their stations often lack the category word in the name) |
 | `MAX_WORKERS` | 10 | Concurrent background fetch/preload workers |
 | `CACHE_TTL` | 600 s | In-memory category cache freshness |
 | `REFRESH_INTERVAL` | 600 s | Normal periodic refresh interval |

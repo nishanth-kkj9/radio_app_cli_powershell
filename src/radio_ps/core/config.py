@@ -8,6 +8,7 @@ API_TIMEOUT = 8  # seconds per API host attempt
 
 # ── Results / workers ──────────────────────────────────────────────────────
 MAX_RESULTS = 30
+MAX_RESULTS_LARGE = 100  # per-query limit for language-heavy categories (hindi, kannada)
 MAX_WORKERS = 10  # concurrent background fetch threads
 
 # ── Stream URL scheme allowlist ────────────────────────────────────────────
@@ -54,17 +55,23 @@ CATEGORIES = [
     ("Recent", "recent"),
 ]
 
-# ── Multi-query map ────────────────────────────────────────────────────────
-QUERY_MAP = {
-    "top": ["top hits", "india"],
-    "hindi": ["hindi", "bollywood"],
-    "kannada": ["kannada", "karnataka"],
-    "pop": ["pop", "pop hits"],
-    "rock": ["rock", "classic rock"],
-    "jazz": ["jazz", "smooth jazz"],
-    "classical": ["classical", "orchestra"],
-    "news": ["news", "bbc news"],
+# ── Category query map ─────────────────────────────────────────────────────
+# Each category is a list of Radio Browser search filters merged in order.
+# "top" is the most-clicked stations in India first, then worldwide (D2).
+CATEGORY_QUERIES: dict[str, list[dict[str, str]]] = {
+    "top": [{"countrycode": "IN"}, {}],
+    "hindi": [{"language": "hindi"}, {"tag": "bollywood"}],
+    "kannada": [{"language": "kannada"}, {"name": "kannada"}],
+    "pop": [{"tag": "pop"}],
+    "rock": [{"tag": "rock"}, {"tag": "classic rock"}],
+    "jazz": [{"tag": "jazz"}],
+    "classical": [{"tag": "classical"}],
+    "news": [{"tag": "news"}],
 }
+
+# Categories whose entries are mostly outside the name search; fetch more per
+# query and show Indian stations first.
+LARGE_QUERY_CATEGORIES = {"hindi", "kannada"}
 
 # Categories pre-loaded in the background (all except "top")
 PRELOAD_CATEGORIES = ["hindi", "kannada", "pop", "rock", "jazz", "classical", "news"]

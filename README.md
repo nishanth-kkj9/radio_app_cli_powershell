@@ -104,6 +104,19 @@ Built-in browsing categories are:
 
 The first eight are fetched from Radio Browser. `favorites` and `recent` are local views maintained by the application.
 
+How each category is queried (Radio Browser filters, merged in order and deduplicated):
+
+| Category                        | Query                                                                  |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| `top`                           | Most-clicked stations in India first, then worldwide                   |
+| `hindi`                         | `language=hindi`, then `tag=bollywood` (Indian stations listed first)  |
+| `kannada`                       | `language=kannada`, then `name=kannada` (Indian stations listed first) |
+| `pop` `jazz` `classical` `news` | `tag=<category>`                                                       |
+| `rock`                          | `tag=rock`, then `tag=classic rock`                                    |
+
+Dead stations are excluded using Radio Browser's own `hidebroken` check — the
+app does not probe stream URLs itself.
+
 ## Command reference
 
 ### Playback

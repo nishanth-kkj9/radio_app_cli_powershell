@@ -443,7 +443,7 @@ def test_category_load_does_not_probe_streams(data_dir, monkeypatch):
     monkeypatch.setattr(ss, "_cache", {})
     monkeypatch.setattr(ss, "_disk_loaded", True)
     station = {"name": "ICY FM", "url": "http://icy.example/stream"}
-    monkeypatch.setattr(ss, "fetch_stations", lambda q, limit=30: [dict(station)])
+    monkeypatch.setattr(ss, "search_stations", lambda **kw: [dict(station)])
     assert ss.fetch_category("jazz", use_cache=False) == [station]
 
 
@@ -698,6 +698,129 @@ def test_register_click_respects_env_and_never_raises(monkeypatch):
     monkeypatch.delenv("RADIO_PS_NO_CLICKS", raising=False)
     api.register_click(uuid)  # must not raise even though the network is down
     assert calls == [f"https://de1.example/json/url/{uuid}"]
+
+
+def test_search_stations_builds_radio_browser_params(monkeypatch):
+    from radio_ps.core import api
+
+    calls = []
+
+    def fake_get(path, params, timeout=None):
+        calls.append((path, dict(params)))
+        return []
+
+    monkeypatch.setattr(api, "_get", fake_get)
+    api.search_stations(name="jazz", language="hindi", tag="news", countrycode="IN", limit=100)
+    path, params = calls[-1]
+    assert path == "/json/stations/search"
+    assert params == {
+        "name": "jazz",
+        "language": "hindi",
+        "tag": "news",
+        "countrycode": "IN",
+        "limit": 100,
+        "hidebroken": "true",
+        "order": "clickcount",
+        "reverse": "true",
+    }
+    api.search_stations(name="jazz", order="random")
+    assert calls[-1][1]["order"] == "random"
+    assert "reverse" not in calls[-1][1]
+    api.search_stations()
+    params = calls[-1][1]
+    assert "name" not in params and "tag" not in params and "countrycode" not in params
+    assert params["hidebroken"] == "true"
+
+
+def test_category_queries_use_real_filters():
+    from radio_ps.core.config import CATEGORY_QUERIES
+
+    assert CATEGORY_QUERIES["top"][0] == {"countrycode": "IN"}
+    assert {} in CATEGORY_QUERIES["top"]
+    assert {"language": "hindi"} in CATEGORY_QUERIES["hindi"]
+    assert {"tag": "bollywood"} in CATEGORY_QUERIES["hindi"]
+    assert CATEGORY_QUERIES["kannada"] == [{"language": "kannada"}, {"name": "kannada"}]
+    assert CATEGORY_QUERIES["jazz"] == [{"tag": "jazz"}]
+    assert CATEGORY_QUERIES["rock"] == [{"tag": "rock"}, {"tag": "classic rock"}]
+
+
+def test_kannada_category_requests_both_queries_and_dedupes(data_dir, monkeypatch):
+    from radio_ps.services import station_service as ss
+
+    seen = []
+    base = {"stationuuid": "u1", "name": "Oye", "url": "https://o.example/live"}
+    schon = {**base, "language": "kannada"}
+    dup = {**base, "language": "kannada"}
+    only = {
+        "stationuuid": "u2",
+        "name": "Shaiva",
+        "url": "https://s.example/live",
+        "language": "kannada",
+    }
+
+    def fake_search(**kwargs):
+        seen.append(kwargs)
+        if kwargs.get("language") == "kannada":
+            return [dict(schon)]
+        if kwargs.get("name") == "kannada":
+            return [dict(dup), dict(only)]
+        return []
+
+    monkeypatch.setattr(ss, "search_stations", fake_search)
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    out = ss.fetch_category("kannada", use_cache=False)
+    assert [c.get("language") for c in seen] == ["kannada", None]
+    assert [c.get("name") for c in seen] == [None, "kannada"]
+    assert [s["name"] for s in out] == ["Oye", "Shaiva"]
+
+
+def test_category_dedupes_normalized_urls_and_prefers_https(data_dir, monkeypatch):
+    from radio_ps.services import station_service as ss
+
+    def fake_search(**kwargs):
+        return [
+            {"stationuuid": "a", "name": "One", "url": "http://S.example:80/live/"},
+            {"stationuuid": "b", "name": "One https", "url": "https://s.example/live;"},
+            {"stationuuid": "c", "name": "Two", "url": "https://s.example/live?sid=2"},
+            {"stationuuid": "d", "name": "Same name", "url": "https://other.example/live"},
+        ]
+
+    monkeypatch.setattr(ss, "search_stations", fake_search)
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    out = ss.fetch_category("pop", use_cache=False)
+    urls = [s["url"] for s in out]
+    assert urls[0].startswith("https://s.example/live")  # https copy wins
+    assert "Two" in [s["name"] for s in out]  # query string distinguishes stations
+    assert "Same name" in [s["name"] for s in out]  # name alone does not dedupe
+    assert len(out) == 3
+
+
+def test_indian_categories_put_india_first(data_dir, monkeypatch):
+    from radio_ps.services import station_service as ss
+
+    def fake_search(**kwargs):
+        return [
+            {
+                "stationuuid": "x",
+                "name": "Foreign",
+                "url": "https://f.example/live",
+                "countrycode": "DE",
+            },
+            {
+                "stationuuid": "y",
+                "name": "India FM",
+                "url": "https://i.example/live",
+                "countrycode": "IN",
+            },
+        ]
+
+    monkeypatch.setattr(ss, "search_stations", fake_search)
+    monkeypatch.setattr(ss, "_cache", {})
+    monkeypatch.setattr(ss, "_disk_loaded", True)
+    out = ss.fetch_category("hindi", use_cache=False)
+    assert [s["name"] for s in out] == ["India FM", "Foreign"]
 
 
 def test_fetch_stations_skips_non_dict_records(monkeypatch):

@@ -4,6 +4,14 @@ All notable user-facing changes are documented here. Implementation-only commits
 
 ## [Unreleased]
 
+### Changed
+- Category discovery now uses Radio Browser's real filters instead of name
+  searches: `top` is the most-clicked stations in India first then worldwide;
+  `hindi` and `kannada` use `language=`/`tag=`/`name=` queries (with 100 results
+  per query and Indian stations first); `pop`/`jazz`/`classical`/`news` use
+  `tag=`; `rock` merges `tag=rock` and `tag=classic rock`. Results are
+  deduplicated by `stationuuid` (then normalised URL, preferring https).
+
 ### Added
 - Stations now keep their Radio Browser `stationuuid`, `countrycode`,
   `language` and `homepage` fields (so saved favorites retain them too).
